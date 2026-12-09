@@ -77,6 +77,8 @@ CASOS = [
     ("Estabilizador - Fotografico número de eixos: 3 eixos", None, None),
     ("Peça/Componente Fonte Alimentação Ininterrupta aplicação: no-break apc symmetra", None, None),
     ("Fonte Alimentação Ininterrupta capacidade nominal: 1200, características adicionais 1: tempo", "Nobreak", "talvez"),
+    ("ADITIVO PLASTIFICANTE E ESTABILIZADOR PARA ARGAMASSAS DE ASSENTAMENTO E REBOCO", None, None),
+    ("Solução de limpeza auricular contendo e ácido salicílico / Frasco contendo 100 ml.", None, None),
 ]
 
 

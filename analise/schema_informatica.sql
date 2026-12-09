@@ -63,3 +63,10 @@ CREATE TABLE IF NOT EXISTS informatica.varredura_vistos (
     categorias           text[] NOT NULL DEFAULT '{}',
     verificado_em        timestamptz NOT NULL DEFAULT now()
 );
+
+-- RLS ligada 09/dez/2026: nada acessa via anon/PostgREST; coletores e dashboard
+-- usam DATABASE_URL (role postgres, dona das tabelas, passa por cima da RLS).
+ALTER TABLE informatica.editais ENABLE ROW LEVEL SECURITY;
+ALTER TABLE informatica.itens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE informatica.vocabulario_termos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE informatica.varredura_vistos ENABLE ROW LEVEL SECURITY;

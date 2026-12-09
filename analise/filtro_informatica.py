@@ -47,7 +47,7 @@ _EXCLUI = re.compile(
     # peça automotiva, estabilizador de câmera/celular e peça de nobreak de datacenter
     r"|\babafador|\bprotetor (auricular|descartavel)|\baudiomet|\baudiolog|\bbieleta|\bbarra estabilizadora"
     r"|\bestabilizador\W*(fotografico|de imagem|de camera|para celular|celular)|\bgimbal|\bkit estabilizador"
-    r"|\bpeca ?/ ?componente"
+    r"|\bpeca ?/ ?componente|\baditivo|\bargamassa|\blimpeza auricular|\bsolucao de limpeza"
     # achados 19/nov/2026 (planilha de cotação): insumo/acessório/áudio profissional que
     # citava termo de informática no começo da descrição
     r"|\baspirador|\bfita impressora|\bbobina|^\W*filamento|\bpeca / acessorio|\bpedestal|\bapoio (de )?punho"
