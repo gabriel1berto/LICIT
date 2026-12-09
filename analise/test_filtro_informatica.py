@@ -62,6 +62,21 @@ CASOS = [
     ("Microfone tipo: lapela/headset, resposta freqüência: 40 hz a 18, tipo receptor: uhf", None, None),
     ("Apoio Punho Teclado material: espuma de poliuretano de baixa densidade", None, None),
     ("Monitor Imagem tamanho tela: 55, tipo tela: led, resolução imagem: 3840 x 2160", None, None),
+    # achados 09/dez/2026 (varredura por data): RAM/HD sem as palavras "memória ram"
+    ("Memória 8 GB DDR4 2666 MHz para desktop", "Armazenamento", "sim"),
+    ("MÓDULO DE MEMÓRIA 16GB DDR5 SODIMM", "Armazenamento", "sim"),
+    ("HD EXTERNO 2TB USB 3.0", "Armazenamento", "sim"),
+    ("Disco Rígido capacidade: 1 TB, interface: sata", "Armazenamento", "sim"),
+    ("Unidade Disco tipo: disco ssd, capacidade: 256", "Armazenamento", "sim"),
+    # falsos positivos da mesma varredura
+    ("Abafador Ruído Auricular material: polietileno, formato: semicircular", None, None),
+    ("PROTETOR DESCARTAVEL DE FONE DE OUVIDO CONFECCIONADO COM TECIDO NAO-TECIDO", None, None),
+    ("HEADSET COM MICROFONE ACOPLADO, COMPATIVEL COM AUDIOMETRO ADIOTEST MODELO AD 27.", None, None),
+    ("BIELETA ESTABILIZADOR", None, None),
+    ("Kit estabilizador celular tripe luz, led e microfone", None, None),
+    ("Estabilizador - Fotografico número de eixos: 3 eixos", None, None),
+    ("Peça/Componente Fonte Alimentação Ininterrupta aplicação: no-break apc symmetra", None, None),
+    ("Fonte Alimentação Ininterrupta capacidade nominal: 1200, características adicionais 1: tempo", "Nobreak", "talvez"),
 ]
 
 

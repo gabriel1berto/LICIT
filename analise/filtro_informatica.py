@@ -43,6 +43,11 @@ _EXCLUI = re.compile(
     r"|teclado (musical|arranjador|eletronico)|\bpiano"
     r"|suporte (para|p/|de) (monitor|projetor|tv)|\btela de projecao|\btela retratil|\bcabo\b|\bcapa\b|\bpelicula"
     r"|\bmouse ?pad|\blampada (para|p/|de) projetor|\bcontrole remoto"
+    # achados 09/dez/2026 (varredura por data, todos os itens): EPI auditivo, audiometria,
+    # peça automotiva, estabilizador de câmera/celular e peça de nobreak de datacenter
+    r"|\babafador|\bprotetor (auricular|descartavel)|\baudiomet|\baudiolog|\bbieleta|\bbarra estabilizadora"
+    r"|\bestabilizador\W*(fotografico|de imagem|de camera|para celular|celular)|\bgimbal|\bkit estabilizador"
+    r"|\bpeca ?/ ?componente"
     # achados 19/nov/2026 (planilha de cotação): insumo/acessório/áudio profissional que
     # citava termo de informática no começo da descrição
     r"|\baspirador|\bfita impressora|\bbobina|^\W*filamento|\bpeca / acessorio|\bpedestal|\bapoio (de )?punho"
@@ -74,7 +79,10 @@ CATEGORIAS = [
     ("Caixa de som", r"\bcaixas? de som|\bcaixas? acustica|\bsoundbar"),
     ("Teclado/Mouse", r"\bteclado|\bmouse\b"),
     ("Monitor", r"\bmonitor\b|\bmonitores\b"),
-    ("Armazenamento", r"\bssd\b|\bmemoria portatil|\bmemoria ram|\bmemoria (ddr|do tipo ddr)|\bpen.?drive|\bcartao de memoria|\bmicro.?sd"),
+    # "Memória 8 GB DDR4", "Módulo de memória", HD externo e disco rígido escapavam (achado 09/dez/2026)
+    ("Armazenamento", r"\bssd\b|\bmemoria portatil|\bmemoria ram|\bmemoria (ddr|do tipo ddr)|\bmemoria\b[^.;:]{0,25}\bddr\d"
+                      r"|\bmodulo de memoria|\bhd externo|\bhd portatil|\bdisco rigido|\bdisco externo|\bunidade (de )?disco"
+                      r"|\bpen.?drive|\bcartao de memoria|\bmicro.?sd"),
     ("Computador", r"\bcomputador(es)?\b|\bmicrocomputador|\bdesktop|\ball.?in.?one|\bestacao de trabalho|\bmini ?pc\b|\bcpu\b"),
 ]
 _CATS = [(nome, re.compile(p, _F)) for nome, p in CATEGORIAS]

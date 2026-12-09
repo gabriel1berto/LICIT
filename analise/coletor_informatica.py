@@ -16,8 +16,15 @@ abertura de proposta ainda no futuro — data_inicio_vigencia > agora).
 Etapas:
   1. Busca por termo → upsert em informatica.editais (termos acumulam).
   2. Itens só dos editais ainda sem itens, não-Leilão, com prazo no futuro.
+  3. (--varredura) Varredura por DATA, sem termo: lista toda dispensa/pregão com proposta
+     aberta (API de consulta), baixa os itens dos ainda não vistos e grava o edital se
+     algum item for de informática (filtro_informatica.categoria_item). Fecha o buraco
+     da busca por termo, que só olha o objeto: "aquisição de materiais diversos" com
+     mouse/RAM dentro não aparecia (achado 09/dez/2026). Edital sem informática fica em
+     informatica.varredura_vistos pra não ser baixado de novo.
 
-Coleta diária: .github/workflows/informatica_coletor.yml.
+Coleta diária: .github/workflows/informatica_coletor.yml (etapas 1-2) e
+informatica_varredura.yml (etapa 3).
 
 Uso:
     python coletor_informatica.py                  # busca + itens
@@ -25,22 +32,28 @@ Uso:
     python coletor_informatica.py --so-itens        # pula a busca
     python coletor_informatica.py --max-itens 200   # teto de editais na etapa 2
     python coletor_informatica.py --so-itens --ufs CE,PE,BA  # prioriza UFs nos itens
+    python coletor_informatica.py --varredura --dias 15 --max-varredura 3000  # só a etapa 3
 """
 
 import argparse
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import psycopg2
 from curl_cffi import requests
 from dotenv import load_dotenv
 
+from filtro_informatica import categoria_item
+
 load_dotenv()
 
 BASE_URL = "https://pncp.gov.br/api/search/"
 ITENS_URL = "https://pncp.gov.br/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}/itens"
+CONSULTA_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/proposta"
+# Compra de bem: pregão eletrônico (6), pregão presencial (7), dispensa (8).
+MODALIDADES_VARREDURA = (8, 6, 7)
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -208,24 +221,114 @@ def coletar_itens(con, cur, max_editais: int | None, ufs: list[str] | None = Non
             print(f"  {i}/{len(pendentes)} {ncp}: sem resposta, tenta na próxima rodada", flush=True)
             time.sleep(PAUSA_ENTRE_ITENS)
             continue
-        for x in itens:
-            cur.execute("""
-                INSERT INTO informatica.itens (
-                    numero_controle_pncp, numero_item, descricao, quantidade, unidade_medida,
-                    valor_unitario_estimado, valor_total, material_ou_servico, beneficio_nome,
-                    orcamento_sigiloso
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (numero_controle_pncp, numero_item) DO NOTHING
-            """, (
-                ncp, x.get("numeroItem"), x.get("descricao"), x.get("quantidade"),
-                x.get("unidadeMedida"), x.get("valorUnitarioEstimado"), x.get("valorTotal"),
-                x.get("materialOuServicoNome"), x.get("tipoBeneficioNome"), x.get("orcamentoSigiloso"),
-            ))
+        gravar_itens(cur, ncp, itens)
         cur.execute("UPDATE informatica.editais SET itens_coletados_em = now() WHERE numero_controle_pncp = %s",
                     (ncp,))
         con.commit()
         if i % 25 == 0 or i == len(pendentes):
             print(f"  {i}/{len(pendentes)} editais com itens", flush=True)
+        time.sleep(PAUSA_ENTRE_ITENS)
+
+
+def gravar_itens(cur, ncp: str, itens: list[dict]) -> None:
+    for x in itens:
+        cur.execute("""
+            INSERT INTO informatica.itens (
+                numero_controle_pncp, numero_item, descricao, quantidade, unidade_medida,
+                valor_unitario_estimado, valor_total, material_ou_servico, beneficio_nome,
+                orcamento_sigiloso
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (numero_controle_pncp, numero_item) DO NOTHING
+        """, (
+            ncp, x.get("numeroItem"), x.get("descricao"), x.get("quantidade"),
+            x.get("unidadeMedida"), x.get("valorUnitarioEstimado"), x.get("valorTotal"),
+            x.get("materialOuServicoNome"), x.get("tipoBeneficioNome"), x.get("orcamentoSigiloso"),
+        ))
+
+
+# ---- Etapa 3: varredura por data (sem termo) ----
+
+def listar_abertos(dias: int) -> list[dict]:
+    """Toda contratação das MODALIDADES_VARREDURA com proposta aberta até hoje+dias."""
+    agora = datetime.now(timezone(timedelta(hours=-3)))
+    data_final = (agora + timedelta(days=dias)).strftime("%Y%m%d")
+    corte = agora.strftime("%Y-%m-%dT%H:%M")
+    abertos = []
+    for mod in MODALIDADES_VARREDURA:
+        pagina, total_pag = 1, 1
+        while pagina <= total_pag:
+            data = _get_json(CONSULTA_URL, {"dataFinal": data_final, "codigoModalidadeContratacao": mod,
+                                            "pagina": pagina, "tamanhoPagina": TAM_PAGINA},
+                             f"varredura mod {mod} pág {pagina}")
+            if data is None:
+                # página que não respondeu: segue (o edital reaparece na próxima rodada)
+                print(f"  mod {mod} pág {pagina}: sem resposta, pulada", file=sys.stderr)
+            else:
+                total_pag = data.get("totalPaginas") or total_pag
+                abertos.extend(c for c in data.get("data") or []
+                               if (c.get("dataEncerramentoProposta") or "") >= corte)
+            pagina += 1
+            time.sleep(PAUSA_ENTRE_PAGINAS)
+        print(f"varredura: modalidade {mod} -> {total_pag} pág, acumulado {len(abertos)}", flush=True)
+    return abertos
+
+
+def upsert_edital_consulta(cur, c: dict) -> None:
+    """Mesmo upsert do search API, a partir do registro da API de consulta."""
+    o, u = c.get("orgaoEntidade") or {}, c.get("unidadeOrgao") or {}
+    upsert_edital(cur, {
+        "numero_controle_pncp": c["numeroControlePNCP"], "uf": u.get("ufSigla"),
+        "codigo_ibge": u.get("codigoIbge"), "municipio_nome": u.get("municipioNome"),
+        "orgao_nome": o.get("razaoSocial"), "orgao_cnpj": o.get("cnpj"),
+        "unidade_nome": u.get("nomeUnidade"), "modalidade_licitacao_nome": c.get("modalidadeNome"),
+        "title": f"{c.get('modalidadeNome')} nº {c.get('numeroCompra')}/{c.get('anoCompra')}",
+        "description": c.get("objetoCompra"), "ano": c.get("anoCompra"),
+        "numero_sequencial": c.get("sequencialCompra"), "srp": c.get("srp"),
+        "link_sistema_origem": c.get("linkSistemaOrigem"),
+        "data_publicacao_pncp": c.get("dataPublicacaoPncp"),
+        "data_inicio_vigencia": c.get("dataAberturaProposta"),
+        "data_fim_vigencia": c.get("dataEncerramentoProposta"),
+        "situacao_nome": c.get("situacaoCompraNome"), "cancelado": False,
+        "valor_total_estimado": c.get("valorTotalEstimado"),
+    }, "varredura")
+
+
+def coletar_varredura(con, cur, dias: int, max_editais: int | None) -> None:
+    abertos = listar_abertos(dias)
+    cur.execute("""
+        SELECT numero_controle_pncp FROM informatica.editais WHERE itens_coletados_em IS NOT NULL
+        UNION SELECT numero_controle_pncp FROM informatica.varredura_vistos
+    """)
+    vistos = {r[0] for r in cur.fetchall()}
+    fila = sorted({c["numeroControlePNCP"]: c for c in abertos
+                   if c.get("numeroControlePNCP") not in vistos}.values(),
+                  key=lambda c: c.get("dataEncerramentoProposta") or "")
+    if max_editais:
+        fila = fila[:max_editais]
+    print(f"varredura: {len(abertos)} abertos, {len(fila)} ainda não vistos nesta rodada", flush=True)
+    achados = 0
+    for i, c in enumerate(fila, 1):
+        o = c.get("orgaoEntidade") or {}
+        itens = buscar_itens(o.get("cnpj"), str(c.get("anoCompra")), str(c.get("sequencialCompra")))
+        if itens is None:
+            time.sleep(PAUSA_ENTRE_ITENS)
+            continue  # sem resposta: não marca como visto, tenta na próxima rodada
+        cats = {categoria_item(x.get("descricao")) for x in itens} - {None}
+        if cats:
+            upsert_edital_consulta(cur, c)
+            gravar_itens(cur, c["numeroControlePNCP"], itens)
+            cur.execute("UPDATE informatica.editais SET itens_coletados_em = now() WHERE numero_controle_pncp = %s",
+                        (c["numeroControlePNCP"],))
+            achados += 1
+        cur.execute("""
+            INSERT INTO informatica.varredura_vistos (numero_controle_pncp, tem_informatica, n_itens, categorias)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (numero_controle_pncp) DO UPDATE SET tem_informatica = EXCLUDED.tem_informatica,
+                n_itens = EXCLUDED.n_itens, categorias = EXCLUDED.categorias, verificado_em = now()
+        """, (c["numeroControlePNCP"], bool(cats), len(itens), sorted(cats)))
+        con.commit()
+        if i % 100 == 0 or i == len(fila):
+            print(f"  {i}/{len(fila)} verificados, {achados} com informática", flush=True)
         time.sleep(PAUSA_ENTRE_ITENS)
 
 
@@ -235,9 +338,20 @@ def main():
     ap.add_argument("--so-itens", action="store_true", help="pula a busca, só coleta itens pendentes")
     ap.add_argument("--max-itens", type=int, help="teto de editais na etapa de itens")
     ap.add_argument("--ufs", help="só itens dessas UFs, ex: CE,PE,BA (prioriza uma região na carga)")
+    ap.add_argument("--varredura", action="store_true",
+                    help="só a etapa 3: varre toda dispensa/pregão aberto por data e lê os itens")
+    ap.add_argument("--dias", type=int, default=15, help="varredura: encerramento até hoje+N dias")
+    ap.add_argument("--max-varredura", type=int, help="varredura: teto de editais verificados por rodada")
     args = ap.parse_args()
 
     con, cur = conectar_db()
+    if args.varredura:
+        try:
+            coletar_varredura(con, cur, args.dias, args.max_varredura)
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            print(f"conexão caiu na varredura ({e}); resto fica pra próxima rodada", file=sys.stderr)
+        con.close()
+        return
     if not args.so_itens:
         coletar_busca(con, cur, [args.termo] if args.termo else TERMOS)
     try:

@@ -1,0 +1,40 @@
+name: Informática Varredura — todo edital aberto, lendo os itens
+
+# Etapa 3 do coletor_informatica.py: lista toda dispensa/pregão com proposta aberta
+# (API de consulta, por data) e lê os itens dos ainda não vistos. Pega edital de
+# informática que a busca por termo perde (objeto genérico tipo "materiais diversos").
+# 2x/dia: dispensa costuma ficar aberta só 3 dias úteis.
+
+on:
+  schedule:
+    - cron: '0 9 * * *'    # 09:00 UTC (06h BRT)
+    - cron: '0 18 * * *'   # 18:00 UTC (15h BRT)
+  workflow_dispatch:
+    inputs:
+      max_varredura:
+        description: 'teto de editais verificados nesta rodada'
+        default: '4000'
+
+jobs:
+  varredura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependências
+        run: pip install -r analise/requirements.txt
+
+      - name: Varredura (dispensa + pregão abertos nos próximos 15 dias)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        working-directory: analise
+        # commit por edital: o que não couber no teto entra na próxima rodada
+        run: python coletor_informatica.py --varredura --dias 15 --max-varredura ${{ github.event.inputs.max_varredura || '4000' }}

@@ -52,3 +52,14 @@ CREATE TABLE IF NOT EXISTS informatica.vocabulario_termos (
 );
 
 CREATE INDEX IF NOT EXISTS editais_fim_idx ON informatica.editais (data_fim_vigencia);
+
+-- Varredura por data (09/dez/2026, coletor_informatica.py --varredura): todo edital
+-- aberto cujos itens já foram lidos. Sem informática → fica só aqui (não volta pra fila);
+-- com informática → também vai pra editais/itens.
+CREATE TABLE IF NOT EXISTS informatica.varredura_vistos (
+    numero_controle_pncp text PRIMARY KEY,
+    tem_informatica      boolean NOT NULL,
+    n_itens              integer,
+    categorias           text[] NOT NULL DEFAULT '{}',
+    verificado_em        timestamptz NOT NULL DEFAULT now()
+);
