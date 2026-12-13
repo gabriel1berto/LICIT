@@ -445,7 +445,7 @@ Status dos demais fornecedores de periférico: memória do assistente (estado vi
 **Outros catálogos usados na cotação (19/nov/2026):** TS Shara (fabricante de nobreak/estabilizador — tem a
 linha bivolt/saída selecionável que a GET não tem; catálogo tsshara.com.br, cota por WhatsApp) e **Mazer
 Distribuidora** (mazer.com.br — distribuidor amplo: notebook, PC, impressora, webcam, monitor; preço com
-login B2G, coletado por `precos_mazer.py`). **Fornecedores novos (13/dez/2026):** Hayamax (B2B com login, preço coletado por `precos_hayamax.py`; a Mundomax é o varejo dela — não usar), Whale (headset/webcam, especialista em licitação, sem preço no site — aba "Cotação - Whale" pra pedir preço), Hayom (importadora, cotação via consultor mediante CNPJ), C3Tech (sem venda direta — preço via Mazer). Fluxo: levantar o produto que atende cada item com link e mandar a lista pro vendedor. Cruzamento
+login B2G, coletado por `precos_mazer.py`). **Fornecedores novos (13/dez/2026):** Hayamax (B2B com login, preço coletado por `precos_hayamax.py`; a Mundomax é o varejo dela — não usar), Whale (headset/webcam, especialista em licitação, sem preço no site — aba "Cotação - Whale" pra pedir preço), Hayom fora (decisão do usuário 13/dez/2026: só cota via consultor mediante CNPJ, site sem ficha), C3Tech (sem venda direta — preço via Mazer). Fluxo: levantar o produto que atende cada item com link e mandar a lista pro vendedor. Cruzamento
 automático item x catálogo: `cotacao_informatica/` (detalhe técnico em `README.md` Parte 4).
 **Busca em 2 etapas — regra fixa de toda cotação (usuário, 13/dez/2026):** 1) filtrar os produtos que
 atendem a spec do TR (0 critério reprovado); 2) entre eles, escolher o mais barato (✅ antes de ⚠️). Nunca
