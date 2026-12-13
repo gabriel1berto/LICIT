@@ -27,3 +27,4 @@ cotacao_master/debug_*
 
 # perfil de navegador com sessão logada da Mazer (precos_mazer.py)
 cotacao_informatica/.mazer_profile/
+cotacao_informatica/.hayamax_profile/
