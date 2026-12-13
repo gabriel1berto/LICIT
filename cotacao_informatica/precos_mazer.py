@@ -5,9 +5,10 @@ Preço = "Preço c/ST" (todos os impostos + ST recolhida pela Mazer), o menor en
 estoque > 0. Produto esgotado (sem tabela de preço) fica com preco = None. Grava no próprio
 catálogo: preco, estoque ("CD:qtd,..."), preco_data.
 
-Sessão: perfil de navegador próprio em cotacao_informatica/.mazer_profile (gitignorado).
-Login é humano, uma vez: `--login` abre a janela, você entra no site e fecha. Nenhuma senha
-fica em arquivo. Sessão expirada = o script para e pede `--login` de novo.
+Sessão: perfil próprio em cotacao_informatica/.mazer_profile (gitignorado) + sessao.json com os
+cookies da sessão (o cookie de login da Mazer é de sessão, some ao fechar o navegador). Login é
+humano: `--login` abre o Chrome, você entra no site e a janela fecha sozinha. Nenhuma senha fica
+em arquivo. Sessão expirada no servidor = o script para e pede `--login` de novo.
 
 Uso:
   python precos_mazer.py --login                  # 1x, ou quando a sessão expirar
@@ -29,6 +30,9 @@ from comum import DADOS
 
 BASE = "https://www.mazer.com.br"
 PERFIL = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".mazer_profile")
+# cookie de login da Mazer é de sessão (sem validade): o perfil sozinho perde o login ao fechar.
+# storage_state guarda também os cookies de sessão; vale até o servidor expirar a sessão.
+ESTADO = os.path.join(PERFIL, "sessao.json")
 CATALOGO = os.path.join(DADOS, "catalogo_mazer.json")
 PAUSA = 0.35
 
@@ -52,15 +56,17 @@ def ler_tabela(h: str):
 
 def login():
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(PERFIL, headless=False)
+        ctx = p.chromium.launch_persistent_context(PERFIL, headless=False, channel="chrome")
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
         pg.goto(BASE)
-        print("Faça login na janela aberta. Aguardando até 5 min...")
-        for _ in range(100):
+        pg.bring_to_front()
+        print("Faça login na janela aberta. Aguardando até 10 min...", flush=True)
+        for _ in range(200):
             time.sleep(3)
             try:
                 if re.search(r"logoff", pg.content(), re.I):
-                    print("Login OK — sessão salva no perfil.")
+                    ctx.storage_state(path=ESTADO)
+                    print("Login OK — sessão salva.", flush=True)
                     break
             except Exception:
                 pass
@@ -72,7 +78,10 @@ def login():
 def coletar(links: list[str]) -> dict:
     res = {}
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(PERFIL, headless=True)
+        if not os.path.exists(ESTADO):
+            raise SystemExit("Sem sessão Mazer — rode: python precos_mazer.py --login")
+        nav = p.chromium.launch(headless=True, channel="chrome")
+        ctx = nav.new_context(storage_state=ESTADO)
         for i, u in enumerate(links, 1):
             url = u if u.startswith("http") else BASE + u
             try:
@@ -81,7 +90,7 @@ def coletar(links: list[str]) -> dict:
                 print("erro", url, e, file=sys.stderr)
                 continue
             if not re.search(r"logoff", h, re.I):
-                ctx.close()
+                nav.close()
                 raise SystemExit("Sessão Mazer expirada — rode: python precos_mazer.py --login")
             ok = [r for r in ler_tabela(h) if r[1] > 0]
             res[url] = {"preco": min(r[2] for r in ok) if ok else None,
@@ -89,7 +98,7 @@ def coletar(links: list[str]) -> dict:
             if i % 25 == 0:
                 print(f"{i}/{len(links)} — com preço: {sum(1 for v in res.values() if v['preco'])}", flush=True)
             time.sleep(PAUSA)
-        ctx.close()
+        nav.close()
     return res
 
 
