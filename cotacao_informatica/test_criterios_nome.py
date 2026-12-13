@@ -177,3 +177,8 @@ def test_ssd_m2_comprimento():
 
 def test_mouse_laser_reprova_optico():
     assert falhas("Teclado/Mouse", "Mouse padrão laser USB com fio; branco", "MOUSE OPTICO USB GAMER MG-80WH BRANCO C3TECH")
+
+
+def test_optico_ou_laser_aceita_optico():
+    item = "Kit teclado + mouse sem fio; ABNT2; mouse ≥1000 DPI óptico/laser"
+    assert not any("laser" in x for x in falhas("Teclado/Mouse", item, "KIT TECLADO E MOUSE SEM FIO MOUSE OPTICO 1200 DPI"))
