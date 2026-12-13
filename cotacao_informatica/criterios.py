@@ -238,7 +238,8 @@ def cmp_nobreak(item: str, prod: str, specs: dict, estabilizador=False) -> Compa
     elif va_p:
         c.excesso += va_p / 10000  # item não pede VA: desempate prefere o menor (mais barato)
     # potência real W (item: 'potência saída: contínua 250w')
-    w_i = _primeiro(r"potencia (?:saida|real|ativa)[^,;]{0,25}?(\d+(?:[.,]\d+)?)\s*w\b", item)
+    w_i = _primeiro(r"potencia (?:saida|real|ativa)[^,;]{0,25}?(\d+(?:[.,]\d+)?)\s*w\b", item) \
+        or _primeiro(r"\d+(?:[.,]\d+)?\s*k?va\s*/\s*(\d+(?:[.,]\d+)?)\s*w\b", item)  # "700VA/500W" (achado 13/dez)
     if w_i:
         w_p = _primeiro(r"(?:potencia w|potencia nominal ativa|potencia real|potencia ativa)[^:]*:\s*(\d+(?:[.,]\d+)?)\s*w", pv) \
               or _primeiro(r"(\d{3,4})\s*w\b", pv)
@@ -467,6 +468,8 @@ def cmp_teclado_mouse(item, prod, specs):
         c.check_bool("é teclado", True, not p_mouse or p_kit, "teclado" + (" (kit)" if p_kit else ""), "produto não é teclado")
         if not re.search(r"numeric", item) and re.search(r"numeric", pv[:200]):
             c.falha("teclado completo", "produto é teclado numérico avulso")
+    if "membrana" in item and re.search(r"mecanic", pv):
+        c.falha("teclado de membrana", "produto é teclado mecânico")
     if re.search(r"ampliad|alto contraste|baixa visao", item):
         c.check_bool("teclado ampliado / alto contraste", True,
                      True if re.search(r"ampliad|alto contraste|baixa visao", pv) else False, "ampliado", "teclado comum")

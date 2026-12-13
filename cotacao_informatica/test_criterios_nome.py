@@ -143,3 +143,14 @@ def test_headset_p3_trrs_com_produto_p2_vira_duvida():
     item = "Headset estéreo P3 (3,5 mm TRRS 4 polos), falantes ≥30 mm, 20 Hz–20 kHz, microfone"
     c = comparar("Headset/Fone", item, {"nome": "Headset Conexão p2 Cabo de 180cm Microfone Flexível Preto - PH002", "specs": {}})
     assert c.n_falha == 0 and c.n_duv > 0
+
+
+def test_nobreak_va_barra_w():
+    item = "Nobreak 700VA/500W bivolt; saída 115V; line-interactive; senoidal aproximada"
+    c = comparar("Nobreak", item, {"nome": "NOBREAK 800VA UPS SAFE 1 BATERIA 8 TOMADAS BIVOLT SAFE800 COLETEK",
+                                   "specs": {"Potência W (Real)": "480W", "Potência VA": "800VA"}})
+    assert any(k == "potência real (W)" for s, k, _ in c.res if s == "FALHA")
+
+
+def test_teclado_membrana_nao_aceita_mecanico():
+    assert falhas("Teclado/Mouse", "Teclado padrão USB com fio; membrana", "TECLADO USB MECANICO PRO X TKL RAPID BRANCO LOGITECH")
