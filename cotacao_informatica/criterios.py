@@ -451,6 +451,10 @@ def cmp_ssd(item, prod, specs):
     # SSD
     if re.search(r"nvme|pcie|m\.?2|22 x 80|2280", item):
         c.check_bool("interface NVMe/M.2", True, True if re.search(r"nvme|pcie", pv) else (False if "sata" in pv else None), "NVMe", "produto é SATA")
+        # comprimento M.2: 2242/2230 não encaixa em slot 2280 (amostra cega 13/dez/2026)
+        comp_i, comp_p = re.search(r"\b22(30|42|60|80|110)\b", item), re.search(r"\b22(30|42|60|80|110)\b", pv)
+        if comp_i and comp_p and comp_i.group(1) != comp_p.group(1):
+            c.falha("formato M.2", f"item pede M.2 22{comp_i.group(1)}; produto 22{comp_p.group(1)}")
     elif re.search(r"sata|2,5", item):
         c.check_bool("SATA 2,5\"", True, True if re.search(r"sata", pv) and not re.search(r"m\.?2|nvme", pv) else
                      (False if re.search(r"nvme|m\.?2 ?2280", pv) else None), "SATA 2,5\"", "produto é M.2/NVMe")
