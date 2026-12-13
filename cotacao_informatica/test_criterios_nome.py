@@ -173,3 +173,7 @@ def test_ssd_m2_comprimento():
     item = "SSD NVMe M.2 2280 500GB; leitura ≥3.000MB/s; gravação ≥2.000MB/s"
     assert falhas("Armazenamento", item, "SSD ZILIA 512GB PCIE M.2 NVME 2242 GEN4 LEIT. 4700 MB/S GRAV. 2600 MB/S")
     assert not falhas("Armazenamento", item, "SSD LEXAR 512GB NQ780 M.2 2280 NVME PCIE GEN 4 X4 LEITURA 5000MB/S GRAVACAO 2500MB/S")
+
+
+def test_mouse_laser_reprova_optico():
+    assert falhas("Teclado/Mouse", "Mouse padrão laser USB com fio; branco", "MOUSE OPTICO USB GAMER MG-80WH BRANCO C3TECH")

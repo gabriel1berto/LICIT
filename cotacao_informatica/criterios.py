@@ -511,7 +511,7 @@ def cmp_teclado_mouse(item, prod, specs):
         c.check_bool("padrão ABNT2", True, True if "abnt" in pv else None)
     if "vertical" in item:
         c.check_bool("mouse vertical", True, True if "vertical" in pv else False, "vertical", "não é vertical")
-    if "sensor: laser" in item:
+    if re.search(r"sensor: laser|laser", item):  # "mouse padrão laser" (amostra cega 13/dez/2026)
         c.check_bool("sensor laser", True, True if "laser" in pv else (False if re.search(r"optic|led", pv) else None), "laser", "sensor óptico/LED")
     return c
 
