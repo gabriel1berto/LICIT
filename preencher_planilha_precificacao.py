@@ -319,6 +319,12 @@ def main():
     parser.add_argument("--cantu")
     parser.add_argument("--gp")
     parser.add_argument("--green")
+    parser.add_argument("--sheet", default=SHEET_NAME,
+                         help="Nome da aba dentro da planilha (default 'Página1') — permite "
+                              "precificar mais de um edital na mesma planilha, 1 aba por edital "
+                              "(achado 17/ago/2026, caso Bauru-SP). A aba precisa já existir "
+                              "(duplicar a aba modelo antes de rodar, mesma regra de nunca editar "
+                              "o modelo mestre direto).")
     args = parser.parse_args()
 
     analise = carregar_json(args.analise_json)
@@ -327,7 +333,7 @@ def main():
 
     gc = gspread.oauth(credentials_filename=CREDENTIALS_FILE, authorized_user_filename=TOKEN_FILE)
     sh = gc.open_by_key(args.spreadsheet_id)
-    ws = sh.worksheet(SHEET_NAME)
+    ws = sh.worksheet(args.sheet)
 
     layout = calcular_layout(n_itens)
     last_row = layout[DISTRIBUIDORES[-1]]["total_row"]

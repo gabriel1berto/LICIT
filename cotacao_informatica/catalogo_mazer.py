@@ -38,6 +38,34 @@ CATEGORIAS = {
     "/categoria/segmentos/impressao/multifuncional-laser-color": "Impressora",
     "/categoria/segmentos/impressao/multifuncional-tanque-de-tinta": "Impressora",
     "/categoria/segmentos/impressao/multifuncional-jato-de-tinta": "Impressora",
+    # ampliação 28/nov/2026: categorias que apareciam nos editais e não eram coletadas
+    "/categoria/departamentos/armazenamento/hd-externo": "Armazenamento",
+    "/categoria/departamentos/armazenamento/ssd-externo": "Armazenamento",
+    "/categoria/departamentos/armazenamento/cartao-sd": "Armazenamento",
+    "/categoria/departamentos/armazenamento/hd-interno": "Armazenamento",
+    "/categoria/departamentos/acessorios/case-para-hd": "Armazenamento",
+    "/categoria/departamentos/acessorios/pen-drive": "Armazenamento",
+    "/categoria/segmentos/gamer/memoria": "Armazenamento",
+    "/categoria/segmentos/gamer/ssd": "Armazenamento",
+    "/categoria/segmentos/gamer/mouse": "Teclado/Mouse",
+    "/categoria/segmentos/gamer/teclado": "Teclado/Mouse",
+    "/categoria/segmentos/gamer/kit-teclado-mouse": "Teclado/Mouse",
+    "/categoria/segmentos/gamer/fones-de-ouvidos": "Headset/Fone",
+    "/categoria/departamentos/acessorios/microfone": "Headset/Fone",
+    "/categoria/segmentos/gamer/monitor": "Monitor",
+    "/categoria/segmentos/notebooks-desktops/monitor": "Monitor",
+    "/categoria/segmentos/monitores-projetores/tela-interativa": "Monitor",
+    "/categoria/segmentos/automacao-comercial/monitor": "Monitor",
+    "/categoria/segmentos/notebooks-desktops/workstation": "Computador",
+    "/categoria/segmentos/notebooks-desktops/microcomputador": "Computador",
+    "/categoria/segmentos/notebooks-desktops/notebook": "Notebook",
+    "/categoria/segmentos/gamer/notebook": "Notebook",
+    "/categoria/departamentos/acessorios/nobreak": "Nobreak",
+    "/categoria/departamentos/servidor/nobreak": "Nobreak",
+    "/categoria/departamentos/nobreak-e-estabilizador/filtro-de-linha-energia": "Estabilizador",
+    "/categoria/segmentos/automacao-comercial/impressora-de-etiquetas": "Impressora",
+    "/categoria/segmentos/integracao-componentes/placa-mae": "Computador",
+    "/categoria/segmentos/integracao-componentes/processador": "Computador",
 }
 MAX_PAGINAS = 40
 
@@ -85,12 +113,22 @@ def ficha(caminho: str) -> dict | None:
 
 
 def main():
+    import json, os, sys
     vistos, out = set(), []
+    # --incremental: reaproveita as fichas já coletadas (mesmo link) e só baixa produto novo
+    antigos = {}
+    if "--incremental" in sys.argv:
+        arq = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados", "catalogo_mazer_bkp_28nov.json")
+        if os.path.exists(arq):
+            antigos = {p["link"]: p for p in json.load(open(arq, encoding="utf-8"))}
     for caminho, cat in CATEGORIAS.items():
         links = [l for l in listar(caminho) if l not in vistos]
         print(f"{cat:14} {caminho}: {len(links)} produtos novos", flush=True)
         for l in links:
             vistos.add(l)
+            if BASE + l in antigos:
+                out.append(antigos[BASE + l])
+                continue
             f = ficha(l)
             time.sleep(PAUSA)
             if not f:

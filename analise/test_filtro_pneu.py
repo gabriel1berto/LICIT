@@ -43,6 +43,19 @@ class TestCamaraGenerica:
     def test_camara_municipal_nao_e_pneu(self):
         assert eh_pneu_de_verdade("CÂMARA MUNICIPAL DE SÃO PAULO, REFORMA DO PLENÁRIO 750/16") is False
 
+    def test_camara_conservacao_vacina_nao_e_pneu(self):
+        # achado 04/ago/2026 (card Notion "Fazenda Rio Grande-PR" — não é edital de
+        # pneu, é compra de equipamento de saúde via emenda parlamentar): "Câmara
+        # Conservação" (geladeira de vacina) bate RE_CAMARA_GENERICA + a voltagem
+        # "127/220" bate RE_MEDIDA_AMPLA por coincidência (mesma classe de bug do
+        # test_camara_refrigerada_nao_e_pneu acima, palavra diferente: "conservação"
+        # em vez de "refrigerada/fria/frigorífica").
+        assert eh_pneu_de_verdade(
+            "Câmara Conservação aplicação: conservação de vacina, material: aço "
+            "inoxidável, temperatura: 2 a 8, capacidade armazenagem: 300, voltagem: "
+            "127/220, dimensões: 1,60 x 0,60 x 0,60"
+        ) is False
+
 
 class TestVeiculoInteiro:
     def test_ambulancia_citando_medida_de_fabrica_e_false(self):

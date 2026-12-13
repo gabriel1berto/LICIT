@@ -14,6 +14,7 @@ Critérios validados por item (via items.json):
 """
 
 import json, os, re, sys
+from urllib.parse import quote
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
 
@@ -155,14 +156,42 @@ def build_url(item: dict) -> str | None:
     return f"{BASE}/pneus/Largura-{L},Altura-{A},Aro-{R}/"
 
 
+def build_url_busca(item: dict) -> str:
+    """Fallback pra quando a rota de filtro (build_url) leva 403 — achado
+    17/ago/2026 (edital Araguari-MG): WAF (GoCache) passou a bloquear
+    especificamente a rota /pneus/Largura-...,Aro-.../ (e variantes com só 1
+    filtro, tipo /pneus/Aro-14/), mesmo com rotas estáticas (/pneus/, /camaras/,
+    home) e a própria busca liberadas — provável rate-limit seletivo por rota
+    "cara". /busca?q= devolve os mesmos produtos (mesmo link /pneu-.../
+    /camara-...), então serve como fallback direto sem mudar o parser."""
+    cat = item.get("categoria", "passeio")
+    L, A, R = item["largura"], item.get("altura"), item["aro"]
+    if cat == "agricola" or not A:
+        texto = f"{L}-{R}"
+    else:
+        texto = f"{L}/{A}R{R}"
+    if cat == "camara":
+        texto = f"câmara {texto}"
+    return f"{BASE}/busca?q={quote(texto)}"
+
+
 # ── SCRAPE DA LISTAGEM ─────────────────────────────────────────────────────────
 
-def scrape_listing(page, url: str) -> list[dict]:
-    page.goto(url, wait_until="domcontentloaded")
+def scrape_listing(page, cfg: dict) -> tuple[list[dict], str]:
+    """Navega pra rota de filtro; se vier 403 (bloqueio de WAF, não confundir
+    com 'sem estoque' — ver build_url_busca), cai pro fallback de busca.
+    Retorna (itens, url_efetivamente_usada) — a url entra no log do chamador."""
+    url = build_url(cfg)
+    resp = page.goto(url, wait_until="domcontentloaded")
+    if resp is not None and resp.status == 403:
+        print(f"    ⚠ 403 na rota de filtro — tentando fallback de busca", file=sys.stderr)
+        url = build_url_busca(cfg)
+        page.goto(url, wait_until="domcontentloaded")
+
     try:
         page.wait_for_selector("a[href*='/pneu-'], a[href*='/camara-']", timeout=8_000)
     except PwTimeout:
-        return []
+        return [], url
 
     items = []
     for a in page.query_selector_all("a[href*='/pneu-'], a[href*='/camara-']"):
@@ -185,7 +214,7 @@ def scrape_listing(page, url: str) -> list[dict]:
         })
 
     items.sort(key=lambda x: x["preco_un"])
-    return items
+    return items, url
 
 
 # ── PROCESSAMENTO POR ITEM ─────────────────────────────────────────────────────
@@ -199,11 +228,12 @@ def process_item(page, cfg: dict) -> list[dict]:
     padrao_piso    = cfg.get("padrao_piso", "")
     item_n         = cfg["item"]
 
-    url = build_url(cfg)
-    print(f"[item {item_n}] GET {url}", file=sys.stderr)
+    print(f"[item {item_n}] GET {build_url(cfg)}", file=sys.stderr)
 
-    candidates = scrape_listing(page, url)
-    print(f"[item {item_n}] {len(candidates)} com preço", file=sys.stderr)
+    candidates, url_usada = scrape_listing(page, cfg)
+    print(f"[item {item_n}] {len(candidates)} com preço"
+          + (f"  (via fallback busca: {url_usada})" if url_usada != build_url(cfg) else ""),
+          file=sys.stderr)
 
     results = []
     checked = 0

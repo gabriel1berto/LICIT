@@ -24,3 +24,6 @@ cotacao_master/debug_*
 
 # resumo de catálogo pro dashboard (sem dado sensível) — ver cotacao_informatica/snapshot_fornecedores.py
 !analise/assets/*.json
+
+# perfil de navegador com sessão logada da Mazer (precos_mazer.py)
+cotacao_informatica/.mazer_profile/
