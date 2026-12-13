@@ -75,30 +75,46 @@ def login():
         ctx.close()
 
 
-def coletar(links: list[str]) -> dict:
-    res = {}
-    with sync_playwright() as p:
-        if not os.path.exists(ESTADO):
-            raise SystemExit("Sem sessão Mazer — rode: python precos_mazer.py --login")
-        nav = p.chromium.launch(headless=True, channel="chrome")
-        ctx = nav.new_context(storage_state=ESTADO)
-        for i, u in enumerate(links, 1):
-            url = u if u.startswith("http") else BASE + u
+def coletar(links: list[str], workers: int = 4) -> dict:
+    """HTTP direto c/ os cookies da sessão (requests), 4 em paralelo: 2x mais rápido que o navegador
+    e preço idêntico (benchmark 13/dez/2026: 44 -> 88 págs/min, 40/40 preços iguais; 8 workers não ganha)."""
+    import requests
+    from concurrent.futures import ThreadPoolExecutor
+    if not os.path.exists(ESTADO):
+        raise SystemExit("Sem sessão Mazer — rode: python precos_mazer.py --login")
+    s = requests.Session()
+    s.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
+    for c in json.load(open(ESTADO, encoding="utf-8"))["cookies"]:
+        if "mazer" in c["domain"]:
+            s.cookies.set(c["name"], c["value"], domain=c["domain"], path=c.get("path", "/"))
+    res, expirou = {}, []
+
+    def um(u):
+        url = u if u.startswith("http") else BASE + u
+        if expirou:
+            return
+        for tent in range(3):
             try:
-                h = ctx.request.get(url, timeout=60000).text()
+                h = s.get(url, timeout=60).text
+                break
             except Exception as e:
-                print("erro", url, e, file=sys.stderr)
-                continue
-            if not re.search(r"logoff", h, re.I):
-                nav.close()
-                raise SystemExit("Sessão Mazer expirada — rode: python precos_mazer.py --login")
-            ok = [r for r in ler_tabela(h) if r[1] > 0]
-            res[url] = {"preco": min(r[2] for r in ok) if ok else None,
-                        "estoque": ",".join(f"{cd}:{q}" for cd, q, _ in ok)}
-            if i % 25 == 0:
-                print(f"{i}/{len(links)} — com preço: {sum(1 for v in res.values() if v['preco'])}", flush=True)
-            time.sleep(PAUSA)
-        nav.close()
+                if tent == 2:
+                    print("erro", url, e, file=sys.stderr)
+                    return
+                time.sleep(2)
+        if not re.search(r"logoff", h, re.I):
+            expirou.append(url)
+            return
+        ok = [r for r in ler_tabela(h) if r[1] > 0]
+        res[url] = {"preco": min(r[2] for r in ok) if ok else None, "estoque": ",".join(f"{cd}:{q}" for cd, q, _ in ok),
+                    "precos_cd": {cd: pr for cd, q, pr in ok}}  # preço varia por CD (até 21%, média 3,3%: 13/dez)
+        if len(res) % 50 == 0:
+            print(f"{len(res)}/{len(links)} — com preço: {sum(1 for v in res.values() if v['preco'])}", flush=True)
+
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(um, links))
+    if expirou:
+        raise SystemExit("Sessão Mazer expirada — rode: python precos_mazer.py --login")
     return res
 
 
@@ -117,7 +133,7 @@ def main():
     for p in cat:
         r = res.get(p["link"])
         if r is not None:
-            p.update(preco=r["preco"], estoque=r["estoque"], preco_data=hoje)
+            p.update(preco=r["preco"], estoque=r["estoque"], precos_cd=r.get("precos_cd", {}), preco_data=hoje)
             n += 1
     json.dump(cat, open(CATALOGO, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"catálogo atualizado: {n} produtos, {sum(1 for v in res.values() if v['preco'])} com preço (resto esgotado)")

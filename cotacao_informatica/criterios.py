@@ -245,6 +245,8 @@ def cmp_nobreak(item: str, prod: str, specs: dict, estabilizador=False) -> Compa
         c.check_num("potência real (W)", (w_i, None), w_p, " W")
     # entrada
     ent_i = _campo(item, r"tensao (?:de )?(?:alimentacao )?entrada", r"entrada")
+    if ent_i:  # "entrada 220v / saida 110v": o campo de entrada não pode engolir a saída
+        ent_i = re.split(r"\bsaida\b", ent_i)[0]
     if not ent_i and re.search(r"\bbivolt\b|(?:110|115|127)/(?:127/)?220", item):
         ent_i = "bivolt"  # TR sem rótulo "entrada": 'nobreak 1200va bivolt'
     ent_p = _campo(pv, r"tensao (?:de )?entrada", r"entrada")
@@ -318,7 +320,13 @@ def cmp_monitor(item, prod, specs):
     if not fx:
         fx, exato = polegadas_item(item)
     pol = polegadas_prod(pv) or _primeiro(r"\bmon(?:itor)?\b[^|]{0,30}?(\d{2}(?:[.,]\d)?)(?:\"| |$)", pv)
-    if fx:
+    teto = (fx[1] if fx and fx[1] else (fx[0] if fx and exato else None))
+    # proporcional: "≥20"" e "20"" chegam iguais depois do norm() (≥ some), então teto fixo
+    # reprovaria 24" p/ "≥20"" — 1,5x separa "superior" (24 p/ 18,5) de outra classe (49 p/ 23,8)
+    if fx and pol and teto and pol > teto * 1.5:
+        # superior "até certo ponto": 49" p/ item de 23,8" é outra classe de produto (achado 13/dez/2026)
+        c.falha("tamanho da tela", f"pede {fmt_fx(fx)}\", produto {pol:g}\" — muito acima (outra classe)")
+    elif fx:
         c.check_num("tamanho da tela", fx, pol, "\"", teto_flexivel=exato)
     if re.search(r"full ?hd|1920\s*x\s*1080|fhd", item):
         c.check_bool("resolução Full HD", True, True if re.search(r"full ?hd|1920\s*[x*]\s*1080|fhd", pv) else
@@ -336,6 +344,13 @@ def cmp_monitor(item, prod, specs):
         c.check_bool("entrada DisplayPort", True, True if re.search(r"displayport|\bdp\b", pv) else None)
     elif re.search(r"conexao d\s*$|conexao d\b(?!-?sub|isplay)", item):
         c.duvida("2ª conexão ('CONEXAO D…')", "descrição cortada no PNCP — D-SUB (VGA) ou DisplayPort? ver TR")
+    # USB-C só é exigido se o item pede dock/PD ou cita USB-C fora de lista de alternativas ("HDMI/DP/USB-C")
+    usbc_alt = re.search(r"(?:hdmi|\bdp\b|displayport|vga)\s*/\s*(?:[\w-]+\s*/\s*)?(?:usb-?c|type-?c)", item)
+    if re.search(r"\bdock|power delivery|\bpd\b", item) or (re.search(r"usb-?c|type-?c", item) and not usbc_alt):
+        c.check_bool("USB-C / dock", True, True if re.search(r"usb-?c|type-?c|tipo c|thunderbolt|\bdock", pv) else False,
+                     "tem USB-C", "sem USB-C/dock")
+    if re.search(r"camera|webcam", item):
+        c.check_bool("câmera integrada", True, True if re.search(r"camera|webcam", pv) else False, "com câmera", "sem câmera")
     # "altura" sozinho casa com 'Altura (bruto) [m]' (dimensão da caixa) — exigir o ajuste em si
     aj_alt = r"ajuste (?:de )?altura|regulagem de altura|altura ajust|height adjust|\bhas\b|pivot"
     if "altura" in item:
@@ -402,17 +417,22 @@ def cmp_ssd(item, prod, specs):
             else:
                 fmt = True if re.search(r"desktop|udimm", nome) else None
             c.check_bool("formato desktop (não SODIMM)", True, fmt)
-            if not re.search(r"\becc\b|servidor|rdimm|registrad", item) and re.search(r"\becc\b|servidor|rdimm|registered", prod[:160]):
+            # "On-Die ECC" é recurso de todo DDR5 de desktop — não é pedido de memória ECC de servidor
+            item_ecc = re.search(r"\becc\b|servidor|rdimm|registrad", re.sub(r"on-?die ecc", "", item))
+            if not item_ecc and re.search(r"\becc\b|servidor|rdimm|registered", prod[:160]):
                 c.falha("memória de desktop (não servidor)", "produto é memória de servidor (ECC/RDIMM)")
         return c
-    if ti in ("pen drive", "cartão de memória"):
+    if ti == "cartão de memória":
         return c
-    # velocidades sequenciais (TR: 'leitura mín. 500 MB/s, gravação 450 MB/s')
+    # velocidades sequenciais (TR: 'leitura mín. 500 MB/s, gravação 450 MB/s') — vale p/ pen drive
+    # também (achado 13/dez/2026: PD589 "leitura 10MB/s" passava como ✅ p/ item "leitura ≥100MB/s")
     for rot, nome in (("leitura", "leitura (MB/s)"), ("gravacao", "gravação (MB/s)")):
         v_i = _primeiro(rot + r"\s*(?:min\.?\s*|minima\s*(?:de\s*)?)?(\d[\d.]*)\s*mb/s", item)
         if v_i:
             v_p = _primeiro(rot + r"[^:|]{0,30}:\s*(?:ate\s*)?(\d[\d.]*)\s*mb", pv) or _primeiro(rot + r"\s*(?:de\s*)?(?:ate\s*)?(\d[\d.]*)\s*mb", pv)
             c.check_num(nome, (v_i, None), v_p, " MB/s")
+    if ti == "pen drive":
+        return c
     if re.search(r"\btlc\b|\bmlc\b", item):
         c.check_bool("NAND TLC/MLC (sem QLC)", True, False if re.search(r"\bqlc\b", pv) else
                      (True if re.search(r"\btlc\b|\bmlc\b", pv) else None), "TLC/MLC", "produto é QLC")
@@ -452,6 +472,10 @@ def cmp_teclado_mouse(item, prod, specs):
                      True if re.search(r"ampliad|alto contraste|baixa visao", pv) else False, "ampliado", "teclado comum")
     if re.search(r"\bpret[oa]\b", item) and not re.search(r"letras pretas|teclas? pretas", item):
         c.check_bool("cor preta", True, True if re.search(r"\bpret[oa]\b|\bpt\b|black|\bbk\b", pv) else None)
+    elif re.search(r"\bbranc[oa]\b", item) and not re.search(r"letras brancas|teclas? brancas", item):
+        # achado 13/dez/2026: só a cor preta era checada — teclado preto passava como ✅ p/ item branco
+        c.check_bool("cor branca", True, True if re.search(r"\bbranc[oa]\b|white|\bwh\b", pv) else
+                     (False if re.search(r"\bpret[oa]\b|black|\bbk\b|\bpt\b", pv) else None), "branco", "produto é preto")
     dpi_i = _primeiro(r"(\d[\d.]*)\s*dpi", item)
     if dpi_i:
         dpis = [num(x) for x in re.findall(r"(\d[\d.]*)\s*dpi", pv)] + \
@@ -466,6 +490,9 @@ def cmp_teclado_mouse(item, prod, specs):
                      "com fio", "produto é sem fio")
     elif re.search(r"sem fio|wireless", item):
         c.check_bool("sem fio", True, True if re.search(r"sem fio|s/fio|wireless|2\.4 ?ghz|bluetooth", pv) else False, "sem fio", "produto é com fio")
+    if re.search(r"bluetooth", item) and not re.search(r"2[.,]4\s*ghz|receptor|dongle|ou bluetooth|bluetooth ou|ou usb", item):
+        c.check_bool("Bluetooth", True, True if re.search(r"bluetooth|\bbt\b|multi ?mode|multi-?device", pv) else False,
+                     "Bluetooth", "produto só USB/2.4GHz")
     if "usb" in item:
         c.check_bool("conector USB", True, True if "usb" in pv else None)
     if "abnt" in item:
@@ -628,7 +655,20 @@ def cmp_generico(item, prod, specs):
     c = Comparacao()
     pv = norm(" | ".join(f"{k}: {v}" for k, v in specs.items())) + " | " + prod
     if "usb" in item:
-        c.check_bool("conexão USB", True, True if "usb" in pv else None)
+        # produto que se declara P2/P3 (sem USB) reprova quando o item exige USB sem alternativa
+        # (achado 13/dez/2026: "Headset Conexão p2" virava só dúvida e travava a escolha do ✅ caro)
+        alt = re.search(r"usb ou|ou usb|p2 ou|ou (?:2x ?)?p2|2x ?p2|p3 ou|ou p3|3[.,]5 ?mm ou", item)
+        so_p2 = re.search(r"\bp2\b|\bp3\b|3[.,]5 ?mm", pv) and "usb" not in pv
+        c.check_bool("conexão USB", True, True if "usb" in pv else (False if so_p2 and not alt else None),
+                     "USB", "produto é P2/P3 (sem USB)")
+    elif re.search(r"\bp2\b|\bp3\b|3[.,]5 ?mm", item):
+        # espelho do caso USB: item pede P2/P3 sem alternativa USB -> headset só USB não atende
+        so_usb = "usb" in pv and not re.search(r"\bp2\b|\bp3\b|3[.,]5 ?mm|adaptador", pv)
+        c.check_bool("conexão P2/P3", True, True if re.search(r"\bp2\b|\bp3\b|3[.,]5 ?mm", pv) else (False if so_usb else None),
+                     "P2/P3", "produto é só USB")
+        if re.search(r"\bp3\b|trrs|4 polos", item) and not re.search(r"\bp3\b|trrs|4 polos|plugue unico|conector unico", pv):
+            # P3 = plugue único TRRS; "P2" no nome pode ser 2 plugues (fone + mic) — vendedor confirma
+            c.duvida("plugue P3 (TRRS único)", "item pede P3/TRRS; produto diz P2 — confirmar se é plugue único")
     if "microfone" in item:
         c.check_bool("microfone", True, True if re.search(r"microfone|mic\b", pv) else None)
     if re.search(r"1080|full ?hd", item):

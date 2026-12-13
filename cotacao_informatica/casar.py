@@ -107,8 +107,18 @@ def duas_etapas(av: list, comp=lambda x: x[4], prod=lambda x: x[3]):
     el = [x for x in av if comp(x).n_falha == 0 and _preco(prod(x))]
     if not el:
         return None
-    el.sort(key=lambda x: (0 if comp(x).n_duv == 0 and comp(x).res else 1, _preco(prod(x))))
+    el.sort(key=lambda x: (0 if comp(x).res and _so_duvida_leve(comp(x)) else 1, _preco(prod(x))))
     return el[0]
+
+
+# dúvidas que não mudam o atendimento técnico (cor, garantia, conector de mouse/teclado sem fio):
+# no desempate valem como ✅ — o produto segue ⚠️ p/ o vendedor confirmar, mas não perde p/ um ✅ mais
+# caro (auditoria 13/dez/2026: R$ 6,7 mil × qtde em 4 pares só na rodada 14–18/dez)
+DUVIDA_LEVE = {"garantia (meses)", "garantia on-site", "cor preta", "conector USB", "padrão ABNT2"}
+
+
+def _so_duvida_leve(c) -> bool:
+    return all(k in DUVIDA_LEVE for s, k, _ in c.res if s == "?")
 
 
 def melhor(item: dict, catalogo: list[dict]):

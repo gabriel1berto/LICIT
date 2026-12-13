@@ -62,3 +62,84 @@ def test_ssd_sem_case_nao_atende_item_com_case():
 def test_spec_ram_ddr_curta_reconhecida_como_ram():
     # "RAM DDR4 8GB…" tem que passar pelas checagens de RAM (antes caía fora: DDR5/SODIMM passavam)
     assert falhas("Armazenamento", "RAM DDR4 8GB 3200MHz; U-DIMM desktop", "MEMORIA 8GB DDR5 4800MHZ NOTEBOOK SODIMM")
+
+
+def test_entrada_nao_engole_saida():
+    # "entrada 220V / saída 110V" é entrada 220 (não bivolt): nobreak 220/115 atende a tensão
+    item = "Nobreak entrada 220V / saída 110V, bateria interna 12V/7Ah selada, 4 tomadas"
+    c = comparar("Nobreak", item, {"nome": "NOBREAK 600VA 4 TOMADAS",
+                                   "specs": {"Tensão de entrada": "220V", "Tensão de saída": "115V"}})
+    f = [k for s, k, _ in c.res if s == "FALHA"]
+    assert not any("tensão" in x for x in f), f
+
+
+def test_pen_drive_velocidade_checada():
+    item = "Pen drive 32GB; leitura ≥100MB/s; gravação ≥10MB/s; USB ≥2.0; preto"
+    assert falhas("Armazenamento", item, "Pen Drive Twist 32GB USB Leitura 10MB/s e Gravação 3MB/s Preto Multilaser - PD589")
+    c = comparar("Armazenamento", item, {"nome": "PEN DRIVE 32GB TWIST2 PRETO/PRATA PD589", "specs": {}})
+    assert c.n_falha == 0 and c.n_duv > 0  # sem velocidade no nome: dúvida, nunca ✅
+
+
+def test_kit_bluetooth_sem_adaptador():
+    item = "Kit teclado + mouse sem fio Bluetooth (sem adaptador); ≥103 teclas ABNT2 full size c/ numérico"
+    assert falhas("Teclado/Mouse", item, "KIT TECLADO E MOUSE SEM FIO BASICO USB - MOUSE 1200 DPI - TC670")
+
+
+def test_monitor_dock_usbc_camera():
+    item = "Monitor 23,8\" IPS Full HD 60Hz c/ dock USB-C integrada (DP Alt 1.4, PD ≥90 W, hub 4x USB 5 Gbps), câmera e microfone integrados"
+    assert falhas("Monitor", item, "MONITOR SKUL 27\" OFFICE LED 5MS HDMI+VGA - SM27MS75")
+
+
+def test_usbc_como_alternativa_nao_e_exigido():
+    item = "Monitor ≥23,8\" IPS Full HD 60Hz, ≥2 entradas (HDMI/DP/USB-C, cabo/adaptador incluso), 250 nits"
+    f = falhas("Monitor", item, "MONITOR LG 23,8 IPS FULL HD HDMI DISPLAYPORT 24BL550J")
+    assert not any("USB-C" in x for x in f), f
+
+
+def test_monitor_muito_maior_nao_atende():
+    item = "Monitor ≥23,8\" IPS Full HD 60Hz, ≥2 entradas (HDMI/DP/USB-C, cabo/adaptador incluso), 250 nits"
+    assert falhas("Monitor", item, "MONITOR GAMER PCYES Z-MAX Z49C 49\" CURVO IPS DQHD HDMI/DP")
+
+
+def test_headset_usb_exigido_reprova_p2():
+    item = "Headset USB plug&play, microfone com redução de ruído ambiente, áudio estéreo, haste ajustável"
+    assert falhas("Headset/Fone", item, "Headset Conexão p2 Cabo de 180cm Potência 100mw Microfone Flexível Preto - PH002")
+    assert not falhas("Headset/Fone", item, "HEADSET P2+ADAPTADOR USB PH-120BK PRETO C3TECH")
+
+
+def test_headset_usb_ou_p2_aceita_p2():
+    item = "Headset USB ou 2xP2; 31,5Hz–20kHz; microfone"
+    assert not falhas("Headset/Fone", item, "Headset Conexão p2 Cabo de 180cm Microfone Flexível Preto - PH002")
+
+
+def test_duas_etapas_duvida_leve_compete_com_ok():
+    from casar import duas_etapas
+    item = "Mouse sem fio 2,4GHz; 1000 DPI; USB plug-and-play; roda de rolagem"
+    caro = {"nome": "MOUSE OPTICO SEM FIO M280 USB 1000 DPI PRETO", "specs": {}, "preco": 72.90}
+    barato = {"nome": "MOUSE OPTICO SEM FIO M190 1000 DPI PRETO", "specs": {}, "preco": 55.11}
+    av = [(0, 0, 0, p, comparar("Teclado/Mouse", item, p)) for p in (caro, barato)]
+    assert duas_etapas(av)[3] is barato
+
+
+def test_on_die_ecc_nao_libera_memoria_de_servidor():
+    item = "RAM DDR5 32GB (1x32) UDIMM 288 pinos; 5600 MT/s; CL46; On-Die ECC; desktop"
+    assert falhas("Armazenamento", item, "MEMORIA 64GB DDR5 ECC 5600MHZ 1.1V KINGSTON - SERVIDOR - KSM56R46BD4-64HA")
+
+
+def test_headset_p2_exigido_reprova_usb():
+    item = "Headset biauricular P2 3,5mm (áudio + mic); microfone acoplado; controle volume; driver ≥40mm"
+    assert falhas("Headset/Fone", item, "HEADSET USB PH-340BK PRETO C3TECH")
+    assert not falhas("Headset/Fone", item, "HEADSET P2 PH-01SI PRETO/PRATA C3PLUS")
+
+
+def test_teclado_branco():
+    item = "Teclado padrão USB com fio; branco"
+    assert falhas("Teclado/Mouse", item, "TECLADO USB VINIK DYNAMIC DT101 PRETO")
+    c = comparar("Teclado/Mouse", item, {"nome": "TECLADO USB VINIK DYNAMIC - DT101", "specs": {}})
+    assert c.n_falha == 0 and c.n_duv > 0  # cor não informada: dúvida, nunca ✅
+
+
+def test_headset_p3_trrs_com_produto_p2_vira_duvida():
+    item = "Headset estéreo P3 (3,5 mm TRRS 4 polos), falantes ≥30 mm, 20 Hz–20 kHz, microfone"
+    c = comparar("Headset/Fone", item, {"nome": "Headset Conexão p2 Cabo de 180cm Microfone Flexível Preto - PH002", "specs": {}})
+    assert c.n_falha == 0 and c.n_duv > 0
