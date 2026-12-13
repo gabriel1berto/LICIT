@@ -154,3 +154,8 @@ def test_nobreak_va_barra_w():
 
 def test_teclado_membrana_nao_aceita_mecanico():
     assert falhas("Teclado/Mouse", "Teclado padrão USB com fio; membrana", "TECLADO USB MECANICO PRO X TKL RAPID BRANCO LOGITECH")
+
+
+def test_ssd_escrita_e_gravacao():
+    item = "SSD 256GB SATA III 6Gb/s; 2,5\"; leitura ≥500MB/s; gravação ≥450MB/s; 3D NAND"
+    assert falhas("Armazenamento", item, "SSD PCYES PY256 256GB SATA III 2,5\" LEITURA 550MB/S ESCRITA 400MB/S - SSD25PY256")

@@ -430,7 +430,8 @@ def cmp_ssd(item, prod, specs):
     for rot, nome in (("leitura", "leitura (MB/s)"), ("gravacao", "gravação (MB/s)")):
         v_i = _primeiro(rot + r"\s*(?:min\.?\s*|minima\s*(?:de\s*)?)?(\d[\d.]*)\s*mb/s", item)
         if v_i:
-            v_p = _primeiro(rot + r"[^:|]{0,30}:\s*(?:ate\s*)?(\d[\d.]*)\s*mb", pv) or _primeiro(rot + r"\s*(?:de\s*)?(?:ate\s*)?(\d[\d.]*)\s*mb", pv)
+            rp = "(?:gravacao|escrita|write)" if rot == "gravacao" else "(?:leitura|read)"  # "ESCRITA 400MB/S" (achado 13/dez)
+            v_p = _primeiro(rp + r"[^:|]{0,30}:\s*(?:ate\s*)?(\d[\d.]*)\s*mb", pv) or _primeiro(rp + r"\s*(?:de\s*)?(?:ate\s*)?(\d[\d.]*)\s*mb", pv)
             c.check_num(nome, (v_i, None), v_p, " MB/s")
     if ti == "pen drive":
         return c
