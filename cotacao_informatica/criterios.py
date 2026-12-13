@@ -333,6 +333,10 @@ def cmp_monitor(item, prod, specs):
         c.check_bool("resolução Full HD", True, True if re.search(r"full ?hd|1920\s*[x*]\s*1080|fhd", pv) else
                      (False if re.search(r"\bhd\b|1366|1600\s*x\s*900", pv) else None), "Full HD", "não é Full HD")
     c.check_bool("painel IPS", "ips" in item, True if "ips" in pv else (False if re.search(r"\bva\b|\btn\b", pv) else None))
+    if re.search(r"\bva\b", item) and "ips" not in item and not re.search(r"va ou|ou equivalente|ou compat|ou superior|ou similar|/\s*va|va\s*/", item) \
+            and re.search(r"\boled\b|\btn\b", pv):
+        # item pede painel VA sem alternativa: OLED/TN é outra tecnologia (IPS segue aceito como superior) — 13/dez/2026
+        c.falha("painel VA", "produto é OLED/TN")
     c.check_bool("entrada HDMI", "hdmi" in item, True if "hdmi" in pv else None)
     if re.search(r"\bvga\b|d-sub", item):
         c.check_bool("entrada VGA", True, False if re.search(r"(?:conexoes |entrada )?vga\s*:\s*nao", pv) else

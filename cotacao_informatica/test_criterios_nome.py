@@ -159,3 +159,11 @@ def test_teclado_membrana_nao_aceita_mecanico():
 def test_ssd_escrita_e_gravacao():
     item = "SSD 256GB SATA III 6Gb/s; 2,5\"; leitura ≥500MB/s; gravação ≥450MB/s; 3D NAND"
     assert falhas("Armazenamento", item, "SSD PCYES PY256 256GB SATA III 2,5\" LEITURA 550MB/S ESCRITA 400MB/S - SSD25PY256")
+
+
+def test_painel_va_sem_alternativa_reprova_oled():
+    item = "Monitor 32\" plano VA 4K UHD 3840x2160 60Hz, HDR10, FreeSync, 1 DP + 2 HDMI"
+    assert falhas("Monitor", item, "MONITOR SAMSUNG 32 ODYSSEY OLED G8 4K 240HZ HDMI DP")
+    assert not any("painel" in x for x in falhas("Monitor", item, "MONITOR SAMSUNG 32 UHD 4K IPS HDMI DISPLAY PORT"))
+    item2 = "Monitor LED ≥19,5\" Full HD; painel VA ou compatível"
+    assert not any("painel" in x for x in falhas("Monitor", item2, "MONITOR 21,5 TN FULL HD HDMI"))
