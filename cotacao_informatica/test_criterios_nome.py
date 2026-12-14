@@ -192,3 +192,18 @@ def test_monitor_tamanho_comercial():
 
 def test_monitor_minimo_nao_aceita_menor():
     assert any("tela" in x for x in falhas("Monitor", "Monitor LED ≥20\", resolução ≥1600x900, HDMI e/ou VGA", "MONITOR SKUL 19,5\" OFFICE LED 5MS HDMI+VGA"))
+
+
+def test_nobreak_entrada_saida_bivolt_juntas():
+    item = "Nobreak 3,2kVA interativo; senoidal por aproximação (PWM); entrada/saída bivolt; 12 tomadas NBR"
+    prod = {"nome": "NOBREAK TS SHARA UPS SENOIDAL 3200VA 2 BATERIAS 12 TOMADAS BIVOLT AUTOMATICO",
+            "specs": {"Tensão Entrada": "115/220V Bivolt Automático", "Tensão Saída": "Bivolt Manual 115V/220V"}}
+    from criterios import comparar
+    assert not [k for s, k, _ in comparar("Nobreak", item, prod).res if s == "FALHA" and "entrada" in k]
+
+
+def test_nobreak_entrada_saida_220_juntas():
+    item = "Nobreak/estabilizador 5kVA; entrada/saída 220V; 8 tomadas + borneira"
+    prod = {"nome": "NOBREAK X 5KVA ENTRADA 115V SAIDA 115V", "specs": {"Tensão Entrada": "115V", "Tensão Saída": "115V"}}
+    from criterios import comparar
+    assert [k for s, k, _ in comparar("Nobreak", item, prod).res if s == "FALHA" and "entrada" in k]

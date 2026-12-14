@@ -248,6 +248,11 @@ def cmp_nobreak(item: str, prod: str, specs: dict, estabilizador=False) -> Compa
     ent_i = _campo(item, r"tensao (?:de )?(?:alimentacao )?entrada", r"entrada")
     if ent_i:  # "entrada 220v / saida 110v": o campo de entrada não pode engolir a saída
         ent_i = re.split(r"\bsaida\b", ent_i)[0]
+        if not tensoes(ent_i):  # "entrada/saída bivolt": o valor vem depois da saída (achado 14/dez/2026)
+            ent_i = ""
+    m_es = re.search(r"entrada\s*/\s*saida\s*:?\s*(bivolt|\d{3}\s*v)", item)
+    if not ent_i and m_es:
+        ent_i = m_es.group(1)
     if not ent_i and re.search(r"\bbivolt\b|(?:110|115|127)/(?:127/)?220", item):
         ent_i = "bivolt"  # TR sem rótulo "entrada": 'nobreak 1200va bivolt'
     ent_p = _campo(pv, r"tensao (?:de )?entrada", r"entrada")
