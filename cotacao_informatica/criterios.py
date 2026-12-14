@@ -476,7 +476,8 @@ def cmp_teclado_mouse(item, prod, specs):
     pv = norm(" | ".join(f"{k}: {v}" for k, v in specs.items())) + " | " + prod
     quer_kit = bool(re.search(r"teclado e mouse|teclado\s*\+\s*mouse|kit", item))
     quer_mouse = not quer_kit and item.lstrip().startswith("mouse")
-    p_kit = bool(re.search(r"kit|tec\s*\+\s*mou|teclado e mouse|combo", pv[:120]))
+    # nome do produto vem no FIM de pv — ficha longa empurrava "KIT ..." pra fora dos 120 chars (achado 14/dez/2026)
+    p_kit = bool(re.search(r"kit|tec\s*\+\s*mou|teclado e mouse|combo", pv[:120] + " " + prod[:120]))
     p_mouse = pv.lstrip().startswith("mouse") or bool(re.match(r"\s*mouse", prod))
     if quer_kit:
         c.check_bool("é kit teclado + mouse", True, p_kit, "kit", "produto não é kit")

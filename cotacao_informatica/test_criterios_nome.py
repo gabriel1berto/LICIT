@@ -207,3 +207,11 @@ def test_nobreak_entrada_saida_220_juntas():
     prod = {"nome": "NOBREAK X 5KVA ENTRADA 115V SAIDA 115V", "specs": {"Tensão Entrada": "115V", "Tensão Saída": "115V"}}
     from criterios import comparar
     assert [k for s, k, _ in comparar("Nobreak", item, prod).res if s == "FALHA" and "entrada" in k]
+
+
+def test_kit_nome_com_ficha_longa():
+    specs = {"Marca": "C3 Tech", "Part Number": "303040780100", "EAN": "7898555217546", "Largura (bruto) [m]": "0.14",
+             "Profundidade (bruto) [m]": "0.52", "Teclado Frequência": "2.4Ghz", "Padrão Teclado": "ABNT2"}
+    prod = {"nome": "KIT TECLADO E MOUSE SEM FIO K-W20BK PRETO C3TECH", "specs": specs}
+    from criterios import comparar
+    assert not [k for s, k, _ in comparar("Teclado/Mouse", "Kit teclado + mouse sem fio; ABNT2; USB wireless", prod).res if s == "FALHA"]
