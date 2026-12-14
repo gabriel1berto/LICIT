@@ -327,6 +327,11 @@ def cmp_monitor(item, prod, specs):
     if fx and pol and teto and pol > teto * 1.5:
         # superior "até certo ponto": 49" p/ item de 23,8" é outra classe de produto (achado 13/dez/2026)
         c.falha("tamanho da tela", f"pede {fmt_fx(fx)}\", produto {pol:g}\" — muito acima (outra classe)")
+    elif fx and pol and fx[0] and (fx[0], round(pol, 1)) in {(24, 23.8), (24, 23.6), (22, 21.5), (19, 18.5), (32, 31.5)}:
+        # só pares comerciais reais — "≥20"" some o "≥" no norm(), então tolerância genérica aceitaria 19,5" (medido 14/dez)
+        # tamanho comercial: monitor "24 polegadas" é 23,8"; 21,5"≈22"; 18,5"≈19" (achado 14/dez/2026: vendedor
+        # Mazer cotou AOC 23,8" p/ item 24" e o filtro reprovava)
+        c.ok("tamanho da tela", f"pede {fmt_fx(fx)}\", produto {pol:g}\" (tamanho comercial equivalente)")
     elif fx:
         c.check_num("tamanho da tela", fx, pol, "\"", teto_flexivel=exato)
     if re.search(r"full ?hd|1920\s*x\s*1080|fhd", item):

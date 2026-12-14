@@ -182,3 +182,13 @@ def test_mouse_laser_reprova_optico():
 def test_optico_ou_laser_aceita_optico():
     item = "Kit teclado + mouse sem fio; ABNT2; mouse ≥1000 DPI óptico/laser"
     assert not any("laser" in x for x in falhas("Teclado/Mouse", item, "KIT TECLADO E MOUSE SEM FIO MOUSE OPTICO 1200 DPI"))
+
+
+def test_monitor_tamanho_comercial():
+    item = "Monitor LED 24\" widescreen; Full HD; sem interatividade; ajuste inclinação; bivolt; garantia 12m"
+    assert not any("tela" in x for x in falhas("Monitor", item, "MONITOR AOC 23,8 LED FULL HD 24B30HM2 / 100HZ / 1MS / WVA / HDMI / VGA"))
+    assert any("tela" in x for x in falhas("Monitor", item, "MONITOR 21,5 VA FULL HD / 1XHDMI / 1XVGA"))
+
+
+def test_monitor_minimo_nao_aceita_menor():
+    assert any("tela" in x for x in falhas("Monitor", "Monitor LED ≥20\", resolução ≥1600x900, HDMI e/ou VGA", "MONITOR SKUL 19,5\" OFFICE LED 5MS HDMI+VGA"))
