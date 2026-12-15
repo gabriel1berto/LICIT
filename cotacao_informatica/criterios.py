@@ -355,7 +355,7 @@ def cmp_monitor(item, prod, specs, nome=None):
     estreito = bool(re.search(r"\btn\b", pp)) or ("naoipswva" in pp and not re.search(r"\b(?:ips|w?va|mva|pls|ads)\b", pp))
     # "IPS, VA ou equivalente" / "IPS ou VA" / "IPS/VA": VA é aceito → vale a classe ângulo amplo (achado
     # 15/dez/2026 ao corrigir a chave IPS/WVA: CAU-PE L18 e Capitania L499 reprovariam VA)
-    ips_alt = bool(re.search(r"\bips\b[^;.]{0,12}(?:\bou\b|/|,)\s*(?:w?va|pls|ads|equivalente|similar)\b", item))
+    ips_alt = bool(re.search(r"\bips\b[^;.]{0,12}(?:\bou\b|/|,)\s*(?:(?:tecnologia|painel)\s+)?(?:w?va|pls|ads|equivalente|similar)\b", item))
     c.check_bool("painel IPS", "ips" in item and not ips_alt, True if re.search(r"\bips\b", pp) else
                  (False if re.search(r"\bva\b", pp) or estreito else None))
     if re.search(r"\bva\b", item) and "ips" not in item and not re.search(r"va ou|ou equivalente|ou compat|ou superior|ou similar|/\s*va|va\s*/", item) \

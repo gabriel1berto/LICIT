@@ -323,6 +323,7 @@ def test_ips_wva_sim_da_mazer_e_ips():
     "Monitor LED 23,8–24 pol, IPS ou VA antirreflexo, Full HD",           # Capitania Paraná (L499)
     "Monitor 24\" painel IPS/VA Full HD",
     "Monitor 24\" painel IPS ou equivalente, Full HD",
+    "Monitor 23,8\" a 24\", painel IPS ou tecnologia equivalente, Full HD",   # Senador Canedo 491/2026
 ])
 def test_ips_com_alternativa_aceita_va(item):
     r = res(item, "MONITOR AOC 23,8 24B3HMF2 / VA", {"Tecnologia de Tela IPS/WVA": "VA"})
