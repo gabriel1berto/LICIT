@@ -215,3 +215,132 @@ def test_kit_nome_com_ficha_longa():
     prod = {"nome": "KIT TECLADO E MOUSE SEM FIO K-W20BK PRETO C3TECH", "specs": specs}
     from criterios import comparar
     assert not [k for s, k, _ in comparar("Teclado/Mouse", "Kit teclado + mouse sem fio; ABNT2; USB wireless", prod).res if s == "FALHA"]
+
+
+# Desclassificação 15/dez/2026 (item 3, monitor SKUL SM2155MSW): TR pedia painel WVA ou equivalente,
+# ângulo de visão 178° e redução de luz azul; SKUL é TN 160°/120°. O filtro saía ✅: "wva" não casava
+# com \bva\b e ângulo/luz azul não eram checados.
+ITEM_WVA = ("Monitor LED 21,5\" Full HD; painel WVA ou equivalente; ângulo de visão 178°/178°; "
+            "tecnologia de redução de luz azul; HDMI e VGA")
+
+
+def res(item, nome, specs=None):
+    c = comparar("Monitor", item, {"nome": nome, "specs": specs or {}})
+    return {k: s for s, k, _ in c.res}
+
+
+def test_skul_tn_so_nome_nao_sai_atende():
+    r = res(ITEM_WVA, "MONITOR SKUL 21,5\" OFFICE LED 5MS HDMI+VGA WHITE - SM2155MSW")
+    for crit in ("painel ângulo amplo (IPS/VA)", "ângulo de visão", "redução de luz azul"):
+        assert r.get(crit) in ("?", "FALHA"), (crit, r)
+
+
+def test_tn_com_ficha_falha_painel_e_angulo():
+    r = res(ITEM_WVA, "MONITOR SKUL 21,5 SM2155MSW",
+            {"Painel": "TN", "Ângulo de visão": "160° (H) / 120° (V)"})
+    assert r["painel ângulo amplo (IPS/VA)"] == "FALHA"
+    assert r["ângulo de visão"] == "FALHA"
+
+
+def test_ips_178_low_blue_atende():
+    r = res(ITEM_WVA, "MONITOR LG 21,5 IPS FULL HD HDMI VGA 22MK430H",
+            {"Painel": "IPS", "Ângulo de visão": "178º/178º", "Recursos": "Low Blue Light, Flicker Free"})
+    assert "FALHA" not in r.values() and "?" not in r.values(), r
+
+
+def test_va_e_equivalente_a_wva():
+    r = res(ITEM_WVA, "MONITOR AOC 21,5 VA", {"Painel": "VA", "Ângulo de visão": "178/178"})
+    assert r["painel ângulo amplo (IPS/VA)"] == "OK"
+
+
+def test_item_sem_exigencia_nao_cria_criterio():
+    r = res("Monitor LED 21,5\" Full HD HDMI", "MONITOR SKUL 21,5 SM2155MSW", {"Painel": "TN"})
+    assert not {"painel ângulo amplo (IPS/VA)", "ângulo de visão", "redução de luz azul"} & r.keys()
+
+
+# TR real de Osasco (item 3, Cotação L103) traz "178°" sem "ângulo de visão" — o ângulo não era checado
+ITEM_OSASCO = ("Monitor ≥21,5\" Full HD; painel WVA/equivalente; 178°; contraste ≥1000:1; HDMI + VGA; VESA; "
+               "inclinação; redução luz azul")
+
+
+def test_angulo_sem_rotulo_no_item():
+    r = res(ITEM_OSASCO, "MONITOR SKUL 21,5 SM2155MSW", {"Painel": "TN", "Ângulo de visão": "160° (H) / 120° (V)"})
+    assert r["ângulo de visão"] == "FALHA" and r["painel ângulo amplo (IPS/VA)"] == "FALHA"
+
+
+def test_angulo_sem_rotulo_no_produto():
+    r = res(ITEM_OSASCO, "MONITOR LG 21,5 IPS LOW BLUE LIGHT", {"Características": "Painel IPS, 178°/178°"})
+    assert r["ângulo de visão"] == "OK", r
+
+
+def test_angulo_par_hv_no_item_vale_o_menor():
+    r = res("Monitor 21,5\" Full HD, 170/160, HDMI", "MONITOR TCN 21,5", {"Ângulo de visão": "170° H / 160° V"})
+    assert r["ângulo de visão"] == "OK", r
+
+
+def test_produto_sem_grau_nao_vira_angulo():
+    # LG IPS saía "85°" lido de outra spec (medição 15/dez/2026)
+    r = res(ITEM_OSASCO, "MONITOR LG 23,8 IPS", {"Ajuste": "inclinação 135/85", "Painel": "IPS"})
+    assert r["ângulo de visão"] == "?", r
+
+
+def test_angulo_nao_confunde_resolucao():
+    r = res("Monitor 21,5\" resolução 1680x1050, 75Hz", "MONITOR X 21,5 1680X1050 TN", {})
+    assert "ângulo de visão" not in r
+
+
+def test_angulo_rotulado_ignora_marketing():
+    # texto Mazer real: modelo "24ba85" e "srgb de 99%" coladas no rótulo viravam 85° e 99°
+    r = res(ITEM_OSASCO, "MONITOR LG 23,8 IPS", {"Descrição": "amplo ângulo de visão.Além da conexão USB-C, o monitor 24BA85"})
+    assert r["ângulo de visão"] == "?", r
+    r = res(ITEM_OSASCO, "MONITOR LENOVO 27 IPS", {"Descrição": "ângulo de visão (178/178) e gama de cores sRGB de 99%"})
+    assert r["ângulo de visão"] == "OK", r
+    r = res(ITEM_OSASCO, "MON 21.5 TCN", {"Ângulo de visão": "H170°/V160°"})
+    assert r["ângulo de visão"] == "FALHA", r
+
+
+# Mazer tem a CHAVE "Tecnologia de Tela IPS/WVA" em toda ficha: "ips" na chave fazia todo monitor passar
+# em "painel IPS" (achado 15/dez/2026: AOC 24B3HMF2 VA saía ✅ p/ item IPS — Cotação L109)
+def test_chave_ips_wva_da_mazer_nao_conta_como_ips():
+    r = res("Monitor 23,8\" IPS Full HD; 178°; HDMI", "MONITOR AOC 23,8 LED FULL HD 24B3HMF2 / VA / 100HZ",
+            {"Tipo de Tela": "LED VA", "Tecnologia de Tela IPS/WVA": "VA"})
+    assert r["painel IPS"] == "FALHA", r
+
+
+def test_ips_wva_nao_da_mazer_e_painel_estreito():
+    r = res(ITEM_WVA, "MONITOR AOC 18,5 LED E970SWHNL / HDMI / VGA",
+            {"Tipo de Tela": "LCD LED Wide", "Tecnologia de Tela IPS/WVA": "Não"})
+    assert r["painel ângulo amplo (IPS/VA)"] == "FALHA", r
+
+
+def test_ips_wva_sim_da_mazer_e_ips():
+    r = res("Monitor 27\" IPS Full HD; HDMI", "MONITOR LENOVO 27 FHD E27-40", {"Tecnologia de Tela IPS/WVA": "Sim"})
+    assert r["painel IPS"] == "OK", r
+
+
+@pytest.mark.parametrize("item", [
+    "MONITOR LED 24\": painel IPS, VA ou equivalente/superior; Full HD",   # CAU-PE (Cotação L18)
+    "Monitor LED 23,8–24 pol, IPS ou VA antirreflexo, Full HD",           # Capitania Paraná (L499)
+    "Monitor 24\" painel IPS/VA Full HD",
+    "Monitor 24\" painel IPS ou equivalente, Full HD",
+])
+def test_ips_com_alternativa_aceita_va(item):
+    r = res(item, "MONITOR AOC 23,8 24B3HMF2 / VA", {"Tecnologia de Tela IPS/WVA": "VA"})
+    assert r.get("painel IPS") != "FALHA" and r.get("painel ângulo amplo (IPS/VA)") == "OK", r
+
+
+def test_ips_com_alternativa_reprova_tn():
+    r = res("Monitor 24\" painel IPS ou equivalente, Full HD", "MONITOR AOC 18,5 E970SWHNL",
+            {"Tecnologia de Tela IPS/WVA": "Não"})
+    assert r["painel ângulo amplo (IPS/VA)"] == "FALHA", r
+
+
+def test_angulo_meia_abertura_89_e_178():
+    # ficha em meia-abertura: 89/89/89/89 = 178° (medição 15/dez/2026)
+    r = res(ITEM_OSASCO, "MONITOR 19 IPS HD", {"Ângulo de visão": "89°/89°/89°/89°", "Painel": "IPS"})
+    assert r["ângulo de visão"] == "OK", r
+
+
+def test_angulo_total_e_meia_abertura_juntos():
+    r = res(ITEM_OSASCO, "MONITOR 19 IPS HD", {"Ângulo de visão": "~180° (H:89° V:89°)", "Painel": "IPS"})
+    assert r["ângulo de visão"] == "OK", r

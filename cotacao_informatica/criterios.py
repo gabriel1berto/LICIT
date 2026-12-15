@@ -319,7 +319,7 @@ def cmp_nobreak(item: str, prod: str, specs: dict, estabilizador=False) -> Compa
     return c
 
 
-def cmp_monitor(item, prod, specs):
+def cmp_monitor(item, prod, specs, nome=None):
     c = Comparacao()
     pv = norm(" | ".join(f"{k}: {v}" for k, v in specs.items())) + " | " + prod
     fx, exato = (faixa(item, r"tamanho (?:da )?tela"), False)
@@ -342,11 +342,62 @@ def cmp_monitor(item, prod, specs):
     if re.search(r"full ?hd|1920\s*x\s*1080|fhd", item):
         c.check_bool("resolução Full HD", True, True if re.search(r"full ?hd|1920\s*[x*]\s*1080|fhd", pv) else
                      (False if re.search(r"\bhd\b|1366|1600\s*x\s*900", pv) else None), "Full HD", "não é Full HD")
-    c.check_bool("painel IPS", "ips" in item, True if "ips" in pv else (False if re.search(r"\bva\b|\btn\b", pv) else None))
+    # painel: só VALORES da ficha + nome — a Mazer tem a CHAVE "Tecnologia de Tela IPS/WVA" em toda ficha e
+    # "ips" na chave fazia todo monitor passar (15/dez/2026: AOC 24B3HMF2 VA saía ✅ p/ item IPS). Valor
+    # "Sim"/"Não" dessa chave vira marcador próprio. Nunca o "texto" (página inteira: repete a chave e
+    # traz produtos relacionados).
+    pp = nome if nome is not None else prod
+    for k, v in specs.items():
+        k, v = norm(k), norm(v)
+        if re.search(r"ips\s*/\s*wva", k) and v.strip() in ("sim", "nao"):
+            v = "ips" if v.strip() == "sim" else "naoipswva"
+        pp += " | " + v
+    estreito = bool(re.search(r"\btn\b", pp)) or ("naoipswva" in pp and not re.search(r"\b(?:ips|w?va|mva|pls|ads)\b", pp))
+    # "IPS, VA ou equivalente" / "IPS ou VA" / "IPS/VA": VA é aceito → vale a classe ângulo amplo (achado
+    # 15/dez/2026 ao corrigir a chave IPS/WVA: CAU-PE L18 e Capitania L499 reprovariam VA)
+    ips_alt = bool(re.search(r"\bips\b[^;.]{0,12}(?:\bou\b|/|,)\s*(?:w?va|pls|ads|equivalente|similar)\b", item))
+    c.check_bool("painel IPS", "ips" in item and not ips_alt, True if re.search(r"\bips\b", pp) else
+                 (False if re.search(r"\bva\b", pp) or estreito else None))
     if re.search(r"\bva\b", item) and "ips" not in item and not re.search(r"va ou|ou equivalente|ou compat|ou superior|ou similar|/\s*va|va\s*/", item) \
             and re.search(r"\boled\b|\btn\b", pv):
         # item pede painel VA sem alternativa: OLED/TN é outra tecnologia (IPS segue aceito como superior) — 13/dez/2026
         c.falha("painel VA", "produto é OLED/TN")
+    # TR pede WVA (nome Dell p/ ângulo amplo) ou equivalente: IPS/VA/PLS/ADS atendem, TN não —
+    # desclassificação 15/dez/2026 (SKUL SM2155MSW TN 160°/120° saía ✅: "wva" não casava \bva\b)
+    if ips_alt or re.search(r"\bwva\b|angulo amplo|wide view", item):
+        c.check_bool("painel ângulo amplo (IPS/VA)", True,
+                     True if not estreito and re.search(r"\b(?:ips|w?va|mva|pls|ads)\b", pp) else (False if estreito else None),
+                     "painel de ângulo amplo", "painel TN (ou ficha diz não IPS/WVA)")
+    ang_rx = r"angulo de (?:visao|visualizacao)([^|;]{0,40})"
+    # sem rótulo: "178°" / "178°/178°" / "170/160" solto no TR (Osasco, Cotação L103) — par H/V ou
+    # número único 170–180, p/ não pegar resolução/brilho/tensão
+    m = re.search(ang_rx, item)
+    if m:
+        ang_i = [int(x) for x in re.findall(r"\d{3}", m.group(1)) if 100 <= int(x) <= 180]
+    else:
+        mi = re.search(r"\b(1[2-8]\d)(?:o|\s*graus)?\s*(?:\(?[hv]\)?\s*)?/\s*(1[2-8]\d)(?![\dvwh]|[.,]\d)", item)
+        ang_i = [int(x) for x in mi.groups()] if mi else \
+            [int(x) for x in re.findall(r"\b(17\d|180)(?:o|\s*graus)?(?![\d.,x])", item)]
+    if ang_i:  # H e V: vale o menor dos dois, nos dois lados
+        mp = re.search(ang_rx, pv)
+        if mp:
+            # número solto (ou "h170/v160"): texto de marketing da Mazer cola "24ba85" e "srgb de 99%"
+            # logo após o rótulo (medido 15/dez/2026)
+            ang_p = [int(x) for x in re.findall(r"(?<![a-gi-uw-z\d])(\d{2,3})(?![\d%])", mp.group(1)[:25])
+                     if 80 <= int(x) <= 180]
+        else:
+            # produto sem rótulo: só par com "°/º" na ficha original — norm() apaga o "°" e aí qualquer
+            # "135/85" de outra spec virava ângulo (medido 15/dez: LG IPS saía "85°")
+            raw = " | ".join(str(v) for v in specs.values())
+            mp = re.search(r"\b(1[2-8]\d)\s*[°º]\s*(?:\(?[hv]\)?\s*)?/\s*(\d{2,3})\s*[°º]", raw)
+            ang_p = [int(x) for x in mp.groups() if int(x) <= 180] if mp else []
+        # meia-abertura (89/89/89/89 = 178°); "~180 (h:89 v:89)" traz os dois → fica só o total
+        ang_p = [x for x in ang_p if x > 90] or [2 * x for x in ang_p]
+        c.check_num("ângulo de visão", (min(ang_i), None), min(ang_p) if ang_p else None, "°")
+    if re.search(r"luz azul|blue ?light", item):
+        # ausência não se prova pela ficha: sem menção vira dúvida (parecer exigiu comprovação documental)
+        c.check_bool("redução de luz azul", True,
+                     True if re.search(r"luz azul|low ?blue|blue ?light|eye ?saver|comfortview", pv) else None)
     c.check_bool("entrada HDMI", "hdmi" in item, True if "hdmi" in pv else None)
     if re.search(r"\bvga\b|d-sub", item):
         c.check_bool("entrada VGA", True, False if re.search(r"(?:conexoes |entrada )?vga\s*:\s*nao", pv) else
@@ -761,7 +812,7 @@ def _comparar(categoria: str, item_desc: str, produto: dict) -> Comparacao:
     if categoria == "Estabilizador":
         return cmp_nobreak(item, prod, specs, estabilizador=True)
     if categoria == "Monitor":
-        return cmp_monitor(item, prod, specs)
+        return cmp_monitor(item, prod, specs, nome=norm(produto.get("nome")))
     if categoria == "Armazenamento":
         return cmp_ssd(item, prod, specs)
     if categoria == "Teclado/Mouse":
