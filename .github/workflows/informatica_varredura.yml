@@ -40,6 +40,7 @@ jobs:
         run: python coletor_informatica.py --varredura --dias 15 --max-varredura ${{ github.event.inputs.max_varredura || '4000' }}
 
       - name: Publicar na aba Editais (planilha de cotação)
+        if: ${{ !cancelled() }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}

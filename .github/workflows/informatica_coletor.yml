@@ -37,6 +37,7 @@ jobs:
         run: python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 45
 
       - name: Publicar na aba Editais (planilha de cotação)
+        if: ${{ !cancelled() }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
