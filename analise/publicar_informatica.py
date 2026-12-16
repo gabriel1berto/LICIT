@@ -11,7 +11,7 @@ robô nunca escreve nelas.
 Uso:
     python publicar_informatica.py            # publica (precisa DATABASE_URL, PLANILHA_COLETOR_ID
                                               #  e GOOGLE_SA_JSON ou GOOGLE_SA_FILE)
-    python publicar_informatica.py --simular  # só imprime o plano (não escreve na planilha)
+    python publicar_informatica.py --simular  # só lê e mostra contagens (editais, novos, células); não escreve
 """
 
 import re
@@ -33,10 +33,36 @@ COLS_USUARIO = ("Decisão", "Obs")
 DECISOES = ("Ler TR", "SIM", "NÃO")
 
 _RE_NUMERO = re.compile(r"n[º°o]\s*(\S+)", re.IGNORECASE)
+_RE_HYPERLINK = re.compile(r'^=\s*H[YI]PERLINK\(\s*"(.*)"\s*[;,]\s*"(.*)"\s*\)\s*$',
+                           re.IGNORECASE | re.DOTALL)
 
 
 def _txt(v) -> str:
     return "" if v is None else str(v)
+
+
+def _norm_cel(v) -> str:
+    """Célula da planilha como texto limpo (a API pode devolver número onde o usuário digitou número)."""
+    return "" if v is None else str(v).strip()
+
+
+def posicoes(cabecalho: list) -> dict[str, int]:
+    """Nome da coluna (normalizado) -> posição 0-based; em nome repetido vale a primeira."""
+    pos: dict[str, int] = {}
+    for i, c in enumerate(cabecalho):
+        nome = _norm_cel(c)
+        if nome and nome not in pos:
+            pos[nome] = i
+    return pos
+
+
+def _canon_hyperlink(s) -> tuple[str, str] | None:
+    """(url, rótulo) de uma fórmula =HYPERLINK("url";"rótulo") — aceita ';' ou ',', espaços e caixa
+    qualquer; aspas dobradas viram aspas. None se não for HYPERLINK."""
+    m = _RE_HYPERLINK.match(str(s))
+    if not m:
+        return None
+    return m.group(1).replace('""', '"'), m.group(2).replace('""', '"')
 
 
 def _modalidade_curta(modalidade: str | None) -> str:
@@ -63,7 +89,7 @@ def _qtd(q) -> str:
 
 
 def _valor_ref(itens: list[dict]):
-    total, tem_valor, sigiloso = 0.0, False, False
+    total, tem_valor, sigiloso, faltou = 0.0, False, False, False
     for x in itens:
         if x.get("orcamento_sigiloso"):
             sigiloso = True
@@ -71,8 +97,11 @@ def _valor_ref(itens: list[dict]):
         if q is not None and vu is not None:
             total += float(q) * float(vu)
             tem_valor = True
+        elif not x.get("orcamento_sigiloso"):
+            faltou = True
     if tem_valor:
-        return round(total, 2)
+        # Total parcial (algum item sem qtde ou valor): "≥ X" pra não passar por total completo.
+        return f"≥ {total:.2f}" if faltou else round(total, 2)
     return "sigiloso" if sigiloso else ""
 
 
@@ -83,8 +112,10 @@ def linha_edital(e: dict, itens: list[dict]) -> dict:
               f"{_modalidade_curta(e.get('modalidade_licitacao_nome'))} {m.group(1) if m else ''}").strip()
     if e.get("cancelado"):
         rotulo = f"❌ cancelado · {rotulo}"
-    link = (f"https://pncp.gov.br/app/editais/{e.get('orgao_cnpj')}/{e.get('ano')}/"
-            f"{e.get('numero_sequencial')}")
+    def dig(v) -> str:
+        return re.sub(r"\D", "", _txt(v))
+    link = (f"https://pncp.gov.br/app/editais/{dig(e.get('orgao_cnpj'))}/{dig(e.get('ano'))}/"
+            f"{dig(e.get('numero_sequencial'))}")
     edital = f'=HYPERLINK("{link}";"{rotulo.replace(chr(34), chr(34) * 2)}")'
 
     itens = sorted(itens, key=lambda x: x.get("numero_item") or 0)
@@ -128,6 +159,9 @@ def _letra(idx0: int) -> str:
 
 
 def _igual(atual: str, novo) -> bool:
+    ca, cn = _canon_hyperlink(atual), _canon_hyperlink(novo)
+    if ca is not None and cn is not None:
+        return ca == cn
     if isinstance(novo, (int, float)):
         try:
             return float(str(atual).replace(",", ".")) == float(novo)
@@ -142,22 +176,22 @@ def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dic
     Cada entrada traz "entrada": USER_ENTERED só para a coluna Edital (fórmula HYPERLINK);
     todas as outras são RAW, pra Sheets não converter CNPJ/datas.
     """
-    nomes = [nome.strip() for nome in cabecalho if nome and nome.strip()]
+    pos = posicoes(cabecalho)
+    nomes = [n for n in (_norm_cel(c) for c in cabecalho) if n]
     faltando = [c for c in COLS_ROBO if c not in nomes]
     if faltando:
         raise CabecalhoInvalido(f"aba {ABA} sem coluna(s) do robô: {faltando}")
     repetidos = [c for c in COLS_ROBO if nomes.count(c) > 1]
     if repetidos:
         raise CabecalhoInvalido(f"aba {ABA} com coluna(s) do robô repetida(s): {repetidos}")
-    pos = {nome.strip(): i for i, nome in enumerate(cabecalho) if nome and nome.strip()}
     i_id = pos["ID"]
     linha_do_id: dict[str, int] = {}
     ultima_ocupada = LINHA_CABECALHO
     for k, row in enumerate(dados):
         n = PRIMEIRA_LINHA_DADOS + k
-        if any(str(v).strip() for v in row):
+        if any(_norm_cel(v) for v in row):
             ultima_ocupada = n
-        id_ = str(row[i_id]).strip() if i_id < len(row) else ""
+        id_ = _norm_cel(row[i_id]) if i_id < len(row) else ""
         if id_:
             if id_ in linha_do_id:
                 raise CabecalhoInvalido(f"ID repetido na aba {ABA}: {id_} (linhas {linha_do_id[id_]} e {n})")
@@ -324,8 +358,8 @@ def publicar(simular: bool = False) -> dict:
     todas = ws.get_all_values(value_render_option="FORMULA")
     cabecalho = todas[LINHA_CABECALHO - 1] if len(todas) >= LINHA_CABECALHO else []
     dados = todas[LINHA_CABECALHO:]
-    i_id = cabecalho.index("ID") if "ID" in cabecalho else None
-    ids = [r[i_id].strip() for r in dados if i_id is not None and i_id < len(r) and r[i_id].strip()]
+    i_id = posicoes(cabecalho).get("ID")
+    ids = [_norm_cel(r[i_id]) for r in dados if i_id is not None and i_id < len(r) and _norm_cel(r[i_id])]
 
     linhas = _carregar(ids)
 

@@ -255,3 +255,56 @@ def test_ultima_linha_do_plano():
     assert ultima_linha_do_plano([]) == 0
     assert ultima_linha_do_plano([{"range": "Editais!B3"}, {"range": "Editais!AB1234"},
                                   {"range": "Editais!C999"}]) == 1234
+
+
+# ---- Revisão final: B (HYPERLINK canônico), C (normalização), D (parcial), E (URL) ----
+from publicar_informatica import _canon_hyperlink, _igual, _norm_cel, _valor_ref, posicoes  # noqa: E402
+
+
+def test_canon_hyperlink_virgula_e_ponto_e_virgula_iguais():
+    assert _igual('=HYPERLINK("http://a";"X")', '=HYPERLINK("http://a","X")')
+    assert _igual('=HYPERLINK("http://a"; "X" )', '=HYPERLINK("http://a";"X")')
+
+
+def test_canon_hyperlink_label_diferente_nao_igual():
+    assert not _igual('=HYPERLINK("http://a";"X")', '=HYPERLINK("http://a";"Y")')
+
+
+def test_canon_hyperlink_minusculo_igual():
+    assert _igual('=hyperlink("http://a";"X")', '=HYPERLINK("http://a";"X")')
+
+
+def test_canon_hyperlink_aspas_escapadas():
+    assert _canon_hyperlink('=HYPERLINK("http://a";"Ele ""disse""")') == ("http://a", 'Ele "disse"')
+    assert _canon_hyperlink("texto") is None
+
+
+def test_plano_numerico_no_id_e_no_cabecalho_nao_quebra():
+    cab = list(CABECALHO) + [2026]
+    linha = [""] * len(cab)
+    linha[0] = 12345
+    nova = _linha("12345")
+    plano = plano_escrita(cab, [linha], [nova])
+    assert "Editais!B3" in _alvos(plano)
+
+
+def test_plano_cabecalho_com_espaco_no_id_e_achado():
+    cab = list(CABECALHO)
+    cab[0] = "ID "
+    assert posicoes(cab)["ID"] == 0
+    assert _norm_cel(7) == "7" and _norm_cel(None) == ""
+    plano = plano_escrita(cab, [], [_linha("N")])
+    assert "Editais!A3" in _alvos(plano)
+
+
+def test_valor_ref_parcial():
+    itens = [{"quantidade": 2, "valor_unitario_estimado": 241.0},
+             {"quantidade": 3, "valor_unitario_estimado": None}]
+    assert _valor_ref(itens) == "≥ 482.00"
+    assert _valor_ref(itens[:1]) == 482.0
+    assert _valor_ref([itens[1]]) == ""
+
+
+def test_linha_edital_url_so_digitos():
+    e = dict(EDITAL, orgao_cnpj="01.377.215/0001-99", ano=" 2026", numero_sequencial="26/")
+    assert "/01377215000199/2026/26" in linha_edital(e, ITENS)["Edital"]
