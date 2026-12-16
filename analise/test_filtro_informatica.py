@@ -204,3 +204,13 @@ def test_falsos_positivos_fix1(descricao, esperado):
 def test_hd_externo_continua_ssd_no_foco():
     from filtro_informatica import categoria_foco
     assert categoria_foco("HD EXTERNO 1TB USB 3.0") == "SSD"
+
+
+def test_manteiga_tablete_nao_e_tablet():
+    from filtro_informatica import categoria_item
+    assert categoria_item("Manteiga tablete 200g") is None
+
+
+def test_projetor_iluminacao_nao_entra_no_foco():
+    from filtro_informatica import categoria_foco
+    assert categoria_foco("Projetor de iluminação pública LED 100W") is None

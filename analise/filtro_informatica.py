@@ -74,7 +74,7 @@ CATEGORIAS = [
     ("Nobreak", r"\bno.?break|\bups\b|\bfonte (de )?alimentacao ininterrupta"),
     ("Estabilizador", r"\bestabilizador"),
     ("Notebook", r"\bcomputador portatil|\bnotebook|\bnetbook|\bchromebook|\blaptop|\bultrabook"),
-    ("Tablet", r"\btablet"),
+    ("Tablet", r"\btablets?\b"),
     ("Impressora", r"\bimpressora|\bmultifuncional"),
     ("Projetor", r"\bprojetor|\bdata.?show"),
     ("Webcam", r"\bweb.?cam|\bcamera (de )?videoconferencia|\bcamera (para|p/) (computador|web)"),
