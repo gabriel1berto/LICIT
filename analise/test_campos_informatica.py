@@ -1,0 +1,72 @@
+"""Testes de campos_informatica.py — JSON no formato real da API do PNCP (reduzido)."""
+import pytest
+
+from campos_informatica import campos_edital, campos_item, capag_de, me_epp_resumo, portal_de
+
+CAPAG_MUN = {3550308: "A", 2304400: "C"}
+CAPAG_UF = {"SP": "A", "CE": "B+"}
+
+
+@pytest.mark.parametrize("link,usuario,esperado", [
+    ("https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=92649505002642026",
+     None, "Compras.gov.br"),
+    ("https://www.gov.br/compras/pt-br", None, "Compras.gov.br"),
+    (None, "Compras.gov.br", "Compras.gov.br"),
+    ("https://www.portaldecompraspublicas.com.br/processos/123", "ECustomize Consultoria em Software", "Portal de Compras Públicas"),
+    ("https://bllcompras.com/Process/ProcessView?param1=1", "BLL Compras", "BLL"),
+    ("https://www.licitanet.com.br/x", None, "Licitanet"),
+    ("https://pregaobanrisul.com.br/x", None, "Pregão Banrisul"),
+    ("https://bnc.org.br/x", None, "BNC"),
+    (None, "Município de X", "Município de X"),
+    (None, None, "Não identificado"),
+])
+def test_portal_de(link, usuario, esperado):
+    assert portal_de(link, usuario) == esperado
+
+
+@pytest.mark.parametrize("esfera,uf,ibge,esperado", [
+    ("F", "DF", 5300108, "Federal"),
+    ("E", "SP", 3550308, "Estado A"),
+    ("D", "CE", None, "Estado B+"),
+    ("M", "SP", 3550308, "Mun A"),
+    ("M", "CE", "2304400", "Mun C"),
+    ("M", "CE", 9999999, "Mun n.d."),
+    (None, "SP", None, None),
+])
+def test_capag_de(esfera, uf, ibge, esperado):
+    assert capag_de(esfera, uf, ibge, CAPAG_MUN, CAPAG_UF) == esperado
+
+
+@pytest.mark.parametrize("beneficios,esperado", [
+    (["Participação exclusiva para ME/EPP", "Participação exclusiva para ME/EPP"], "todos"),
+    (["Participação exclusiva para ME/EPP", "Sem benefício"], "alguns"),
+    (["Sem benefício", None], "nenhum"),
+    ([], None),
+])
+def test_me_epp_resumo(beneficios, esperado):
+    assert me_epp_resumo(beneficios) == esperado
+
+
+def test_campos_edital_api_consulta():
+    c = {
+        "orgaoEntidade": {"cnpj": "51174001000193", "esferaId": "E"},
+        "unidadeOrgao": {"codigoUnidade": "926495", "ufSigla": "SP", "codigoIbge": "3550308"},
+        "modoDisputaNome": "Aberto", "srp": False, "usuarioNome": "Compras.gov.br",
+        "linkSistemaOrigem": "https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=92649505002642026",
+    }
+    assert campos_edital(c, CAPAG_MUN, CAPAG_UF) == {
+        "uasg": "926495", "esfera": "E", "capag": "Estado A", "portal": "Compras.gov.br",
+        "modo_disputa": "Aberto", "srp": False,
+    }
+
+
+def test_campos_item_api_itens():
+    x = {"descricao": "HEADSET USB COM MICROFONE", "ncmNbsCodigo": "85183000",
+         "catalogoCodigoItem": "461395", "criterioJulgamentoNome": "Menor preço", "temResultado": False}
+    assert campos_item(x) == {"ncm": "85183000", "catmat": "461395", "categoria": "Headset",
+                              "criterio": "Menor preço", "tem_resultado": False}
+
+
+def test_campos_item_sem_campos_opcionais():
+    assert campos_item({"descricao": "Arroz tipo 1"}) == {
+        "ncm": None, "catmat": None, "categoria": None, "criterio": None, "tem_resultado": None}
