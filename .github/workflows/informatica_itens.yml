@@ -1,0 +1,49 @@
+name: Informática Itens — itens pendentes + enriquecer (rodadas curtas)
+
+# Etapas 2 e 4 do coletor_informatica.py, separadas da busca (informatica_coletor.yml).
+# Rodada curta a cada 3h: commit por edital, o que não couber no teto entra na próxima.
+# Se uma rodada cair, perde no máximo o edital em curso.
+
+on:
+  schedule:
+    - cron: '15 */3 * * *'  # a cada 3h, minuto 15
+  workflow_dispatch:
+    inputs:
+      max_itens:
+        description: 'teto de editais na etapa de itens'
+        default: '400'
+
+concurrency:
+  group: informatica-itens
+  cancel-in-progress: false
+
+jobs:
+  itens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependências
+        run: pip install -r analise/requirements.txt
+
+      - name: Itens dos editais pendentes
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        working-directory: analise
+        # ~3 s por edital: 400 editais ≈ 20 min
+        run: python coletor_informatica.py --so-itens --max-itens ${{ github.event.inputs.max_itens || '400' }}
+
+      - name: Enriquecer editais abertos (campos do Coletor)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        working-directory: analise
+        # teto de 400 editais e 25 min por rodada, o que sobrar entra na próxima (commit por edital)
+        run: python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 25

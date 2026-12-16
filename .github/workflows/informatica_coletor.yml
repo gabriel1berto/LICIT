@@ -1,14 +1,24 @@
-name: Informática Coletor — Editais abertos/futuros + itens
+name: Informática Coletor — Busca de editais abertos/futuros
+
+# Etapa 1 do coletor_informatica.py: busca por termo (~30 min). Os itens e o
+# enriquecimento rodam em informatica_itens.yml, em rodadas curtas — a rodada única
+# (busca + itens + enriquecer) passava de 2h e o runner caiu no meio em 16/dez/2026.
+# 2 horários: o agendamento do GitHub chegou a atrasar 15-20h.
 
 on:
   schedule:
-    - cron: '30 5 * * *'   # 05:30 UTC (~02h30 BRT), depois do coletor de peças
+    - cron: '30 5 * * *'    # 05:30 UTC (~02h30 BRT), depois do coletor de peças
+    - cron: '30 11 * * *'   # 11:30 UTC (~08h30 BRT), reforço se a 1ª atrasar
   workflow_dispatch:
 
+concurrency:
+  group: informatica-busca
+  cancel-in-progress: false
+
 jobs:
-  coleta:
+  busca:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -22,16 +32,8 @@ jobs:
       - name: Instalar dependências
         run: pip install -r analise/requirements.txt
 
-      - name: Rodar coletor de informática (busca + itens pendentes)
+      - name: Busca por termo (só etapa 1)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         working-directory: analise
-        # teto de itens por rodada: o que sobrar entra no dia seguinte (commit por edital)
-        run: python coletor_informatica.py --max-itens 1500
-
-      - name: Enriquecer editais abertos (campos do Coletor)
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        working-directory: analise
-        # recorte da planilha; teto de 400 editais e 45 min por rodada, o que sobrar entra na próxima (commit por edital)
-        run: python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 45
+        run: python coletor_informatica.py --so-busca
