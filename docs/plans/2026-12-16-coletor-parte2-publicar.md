@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Planilha: id `19gwI3KxjlIaUOWwq77DgxfWoSPixPJ0e4B_EMybeLh0` (decisão do usuário 16/12/2026: aba nova `Editais` na planilha existente, não planilha nova). Id vem do env `PLANILHA_COLETOR_ID` (GitHub Secret; repo é público).
+- Planilha: id `<PLANILHA_COLETOR_ID>` (decisão do usuário 16/12/2026: aba nova `Editais` na planilha existente, não planilha nova). Id vem do env `PLANILHA_COLETOR_ID` (GitHub Secret; repo é público).
 - Credencial: conta de serviço `licit-publicar` (projeto `mindful-hall-501916-s4`), JSON no env `GOOGLE_SA_JSON` (Actions) ou arquivo em `GOOGLE_SA_FILE` (local, `C:\Users\ghumb\code\licit\sa-publicar.json`, gitignorado). Nunca imprimir a chave.
 - Linha 1 (texto exato): `REGRAS DA LISTA: PNCP, proposta aberta · Dispensa + Pregão eletrônico · Só não-SRP · Item de: SSD, RAM, Teclado/Mouse, Headset, Webcam, Nobreak, Monitor, Pen drive · Portal e CAPAG só informam`
 - Cabeçalho (linha 2), nesta ordem, nomes exatos: `ID`, `Edital`, `CNPJ`, `UASG`, `Encerra`, `Modalidade`, `Modo de disputa`, `Portal`, `Esfera / CAPAG`, `ME/EPP`, `Itens de interesse`, `Valor ref.`, `Julgamento item/lote`, `Entrega · Pagamento`, `Habilitação`, `Tipo de precificação`, `Decisão`, `Obs`.
@@ -702,9 +702,9 @@ git commit -m "docs+ci(informatica): publicar na aba Editais depois da coleta"
 
 Pré-requisito do usuário: conta de serviço criada, JSON em `C:\Users\ghumb\code\licit\sa-publicar.json`, planilha compartilhada com o e-mail da conta.
 
-1. Simular: `cd analise && set -a; . /c/Users/ghumb/code/licit/.env; set +a; GOOGLE_SA_FILE='C:\Users\ghumb\code\licit\sa-publicar.json' PLANILHA_COLETOR_ID=19gwI3KxjlIaUOWwq77DgxfWoSPixPJ0e4B_EMybeLh0 python publicar_informatica.py --simular` — **atenção: a simulação já cria a aba vazia (garantir_aba)**; pedir aprovação antes.
+1. Simular: `cd analise && set -a; . /c/Users/ghumb/code/licit/.env; set +a; GOOGLE_SA_FILE='C:\Users\ghumb\code\licit\sa-publicar.json' PLANILHA_COLETOR_ID=<PLANILHA_COLETOR_ID> python publicar_informatica.py --simular` — **atenção: a simulação já cria a aba vazia (garantir_aba)**; pedir aprovação antes.
 2. Mostrar ao usuário: nº de editais/novos/células. Com aprovação, rodar sem `--simular`.
 3. Verificar na planilha (leitura via MCP Google Sheets): A1 = LINHA1, linha 2 = CABECALHO, nº de linhas = nº de editais, Decisão vazia.
 4. Teste de não-quebra (só com aprovação): usuário marca uma Decisão, ordena por Encerra; rodar de novo → Decisão preservada, 0 linhas novas, 0 células (nada mudou).
-5. Secrets (aprovação explícita): `gh secret set GOOGLE_SA_JSON < "C:\Users\ghumb\code\licit\sa-publicar.json"` e `gh secret set PLANILHA_COLETOR_ID --body 19gwI3KxjlIaUOWwq77DgxfWoSPixPJ0e4B_EMybeLh0` (repo gabriel1berto/LICIT). Nunca ecoar o conteúdo.
+5. Secrets (aprovação explícita): `gh secret set GOOGLE_SA_JSON < "C:\Users\ghumb\code\licit\sa-publicar.json"` e `gh secret set PLANILHA_COLETOR_ID --body <PLANILHA_COLETOR_ID>` (repo gabriel1berto/LICIT). Nunca ecoar o conteúdo.
 6. Merge na main (aprovação) → próxima rodada do cron publica sozinha.
