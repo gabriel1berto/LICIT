@@ -158,3 +158,21 @@ def test_categoria_foco(descricao, esperado):
 def test_categorias_foco_sao_as_8_do_spec():
     assert CATEGORIAS_FOCO == ("SSD", "RAM", "Teclado/Mouse", "Headset", "Webcam",
                                "Nobreak", "Monitor", "Pen drive")
+
+
+# Regressão 02/dez/2026: termo de acessório no MEIO da descrição derrubava equipamento real.
+CASOS_FN_CABO = [
+    ("TECLADO USB ABNT2, cabo mín. 1,5 m, cor preta", "Teclado/Mouse"),
+    ("Mouse óptico com fio, cabo de 1,8 m", "Teclado/Mouse"),
+    ("Headset USB, cabo 2 m, microfone com redução de ruído", "Headset/Fone"),
+    ("Projetor multimídia 3500 lumens com controle remoto", "Projetor"),
+    # continua excluído: começa com o acessório
+    ("Cabo HDMI 2 m", None),
+    ("Controle remoto para projetor Epson", None),
+]
+
+
+@pytest.mark.parametrize("descricao,esperado", CASOS_FN_CABO)
+def test_cabo_e_controle_remoto_so_no_inicio(descricao, esperado):
+    from filtro_informatica import categoria_item
+    assert categoria_item(descricao) == esperado

@@ -34,6 +34,7 @@ def _norm(s: str | None) -> str:
     return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
 
 
+# 16/dez/2026: "cabo" e "controle remoto" saíram daqui para _EXCLUI_INICIO (falso negativo 02/dez).
 # Serviço/insumo/acessório ou equipamento de outra área que usa o mesmo nome.
 _EXCLUI = re.compile(
     r"\bservico|\bmanutencao|\blocacao|\baluguel|\bconserto|\breparo|\boutsourcing|\binstalacao de"
@@ -41,8 +42,8 @@ _EXCLUI = re.compile(
     r"|multiparam|sinais vitais|cardiac|fetal|oximetr|pressao arterial|hospitalar|paciente|\becg\b|desfibril"
     r"|glicose|glicemi|holter|\bmapa\b|cardiotoc|\buti\b|anestesi|uso medico|cirurgi|mamograf|optotipo"
     r"|teclado (musical|arranjador|eletronico)|\bpiano"
-    r"|suporte (para|p/|de) (monitor|projetor|tv)|\btela de projecao|\btela retratil|\bcabo\b|\bcapa\b|\bpelicula"
-    r"|\bmouse ?pad|\blampada (para|p/|de) projetor|\bcontrole remoto"
+    r"|suporte (para|p/|de) (monitor|projetor|tv)|\btela de projecao|\btela retratil|\bcapa\b|\bpelicula"
+    r"|\bmouse ?pad|\blampada (para|p/|de) projetor"
     # achados 09/dez/2026 (varredura por data, todos os itens): EPI auditivo, audiometria,
     # peça automotiva, estabilizador de câmera/celular e peça de nobreak de datacenter
     r"|\babafador|\bprotetor (auricular|descartavel)|\baudiomet|\baudiolog|\bbieleta|\bbarra estabilizadora"
@@ -58,7 +59,7 @@ _EXCLUI = re.compile(
 
 # Descrição que COMEÇA com acessório/componente nunca é o equipamento em si
 # ("SUPORTE: ... PARA TVS, MONITORES", "Bateria estacionária ... para nobreak").
-_EXCLUI_INICIO = re.compile(r"^\W*(suporte|bateria|cabo|gabinete|fonte (?!de alimentacao ininterrupta|alimentacao ininterrupta)|"
+_EXCLUI_INICIO = re.compile(r"^\W*(suporte|bateria|cabo|controle remoto|gabinete|fonte (?!de alimentacao ininterrupta|alimentacao ininterrupta)|"
                             r"adaptador|carregador|capa|pelicula|mochila|bolsa)\b", _F)
 
 # Termo de categoria só vale no COMEÇO da descrição (achado 19/nov/2026, 1ª coleta):

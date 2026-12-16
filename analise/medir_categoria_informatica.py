@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""
+medir_categoria_informatica.py — Mede o impacto de mudança no filtro de informática
+na base inteira ANTES de aplicar (CLAUDE.md §7.15).
+
+Sem argumentos: só leitura. Compara a categoria-foco que a regra ATUAL dá com a coluna
+gravada `informatica.itens.categoria` (ou, se a coluna ainda não existir / estiver vazia,
+com a regra antiga recalculada a partir do git: `--ref <commit>`), e imprime a tabela
+de mudanças com exemplos.
+
+    python medir_categoria_informatica.py --ref origin/main   # antes de criar a coluna
+    python medir_categoria_informatica.py                     # contra a coluna gravada
+    python medir_categoria_informatica.py --aplicar           # grava categoria (gate do usuário)
+"""
+import argparse
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+
+import psycopg2
+from dotenv import load_dotenv
+
+from filtro_informatica import categoria_foco
+
+load_dotenv()
+
+
+def _carregar_regra_antiga(ref: str):
+    """Importa filtro_informatica.py de um commit antigo como módulo separado."""
+    src = subprocess.check_output(["git", "show", f"{ref}:analise/filtro_informatica.py"], text=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
+        f.write(src)
+    spec = importlib.util.spec_from_file_location("filtro_antigo", f.name)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    if hasattr(mod, "categoria_foco"):
+        return mod.categoria_foco
+    # ref anterior à Task 1: aplica o mapa novo por cima da categoria_item antiga
+    import filtro_informatica as novo
+    def antiga(desc):
+        orig = novo.categoria_item
+        novo.categoria_item = mod.categoria_item
+        try:
+            return novo.categoria_foco(desc)
+        finally:
+            novo.categoria_item = orig
+    return antiga
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ref", help="commit da regra antiga (quando a coluna categoria ainda não existe)")
+    ap.add_argument("--aplicar", action="store_true", help="grava a categoria nova (só com aprovação)")
+    args = ap.parse_args()
+
+    con = psycopg2.connect(os.environ["DATABASE_URL"])
+    cur = con.cursor()
+    if args.ref:
+        antiga = _carregar_regra_antiga(args.ref)
+        cur.execute("SELECT numero_controle_pncp, numero_item, descricao FROM informatica.itens")
+        linhas = [(n, i, d, antiga(d)) for n, i, d in cur.fetchall()]
+    else:
+        cur.execute("SELECT numero_controle_pncp, numero_item, descricao, categoria FROM informatica.itens")
+        linhas = cur.fetchall()
+
+    mudancas = Counter()
+    exemplos = defaultdict(list)
+    novas = []
+    for ncp, num, desc, velha in linhas:
+        nova = categoria_foco(desc)
+        novas.append((nova, ncp, num))
+        if nova != velha:
+            mudancas[(velha, nova)] += 1
+            if len(exemplos[(velha, nova)]) < 5:
+                exemplos[(velha, nova)].append((desc or "")[:90])
+
+    total_velha = sum(1 for *_, v in linhas if v)
+    total_nova = sum(1 for n, *_ in novas if n)
+    print(f"itens na base: {len(linhas)} · com categoria antes: {total_velha} · depois: {total_nova}")
+    for (velha, nova), n in mudancas.most_common():
+        print(f"\n{velha} -> {nova}: {n}")
+        for ex in exemplos[(velha, nova)]:
+            print(f"    · {ex}")
+
+    if args.aplicar:
+        cur.executemany(
+            "UPDATE informatica.itens SET categoria = %s WHERE numero_controle_pncp = %s AND numero_item = %s",
+            novas)
+        con.commit()
+        print(f"\ngravado: {len(novas)} itens")
+    con.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
