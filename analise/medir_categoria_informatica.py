@@ -10,7 +10,8 @@ de mudanças com exemplos.
 
     python medir_categoria_informatica.py --ref origin/main   # antes de criar a coluna
     python medir_categoria_informatica.py                     # contra a coluna gravada
-    python medir_categoria_informatica.py --aplicar           # grava categoria (gate do usuário)
+    python medir_categoria_informatica.py --desde 2026-12-01  # só editais com fim de vigência >= data
+    python medir_categoria_informatica.py --aplicar           # grava categoria (gate do usuário; em lote)
 """
 import argparse
 import importlib.util
@@ -21,6 +22,7 @@ import tempfile
 from collections import Counter, defaultdict
 
 import psycopg2
+import psycopg2.extras
 from dotenv import load_dotenv
 
 from filtro_informatica import categoria_foco
@@ -54,20 +56,41 @@ def _carregar_regra_antiga(ref: str):
     return antiga
 
 
+def linhas_mudadas(linhas, nova_fn) -> list[tuple]:
+    """linhas: (ncp, numero_item, descricao, categoria gravada). Devolve (ncp, numero_item, nova)
+    só das que a regra nova muda — é o que o --aplicar precisa gravar."""
+    saida = []
+    for ncp, num, desc, velha in linhas:
+        nova = nova_fn(desc)
+        if nova != velha:
+            saida.append((ncp, num, nova))
+    return saida
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ref", help="commit da regra antiga (quando a coluna categoria ainda não existe)")
     ap.add_argument("--aplicar", action="store_true", help="grava a categoria nova (só com aprovação)")
+    ap.add_argument("--desde", metavar="YYYY-MM-DD",
+                    help="só itens de editais com data_fim_vigencia >= data (mede e aplica)")
     args = ap.parse_args()
+    if args.aplicar and args.ref:
+        ap.error("--aplicar não combina com --ref: aplicar compara com a coluna gravada")
 
     con = psycopg2.connect(os.environ["DATABASE_URL"])
     cur = con.cursor()
+    filtro, params = "", ()
+    if args.desde:
+        filtro = (" WHERE numero_controle_pncp IN (SELECT numero_controle_pncp FROM informatica.editais"
+                  " WHERE data_fim_vigencia >= %s)")
+        params = (args.desde,)
     if args.ref:
         antiga = _carregar_regra_antiga(args.ref)
-        cur.execute("SELECT numero_controle_pncp, numero_item, descricao FROM informatica.itens")
+        cur.execute("SELECT numero_controle_pncp, numero_item, descricao FROM informatica.itens" + filtro, params)
         linhas = [(n, i, d, antiga(d)) for n, i, d in cur.fetchall()]
     else:
-        cur.execute("SELECT numero_controle_pncp, numero_item, descricao, categoria FROM informatica.itens")
+        cur.execute("SELECT numero_controle_pncp, numero_item, descricao, categoria FROM informatica.itens"
+                    + filtro, params)
         linhas = cur.fetchall()
 
     mudancas = Counter()
@@ -75,14 +98,14 @@ def main():
     novas = []
     for ncp, num, desc, velha in linhas:
         nova = categoria_foco(desc)
-        novas.append((nova, ncp, num))
+        novas.append(nova)
         if nova != velha:
             mudancas[(velha, nova)] += 1
             if len(exemplos[(velha, nova)]) < 5:
                 exemplos[(velha, nova)].append((desc or "")[:90])
 
     total_velha = sum(1 for *_, v in linhas if v)
-    total_nova = sum(1 for n, *_ in novas if n)
+    total_nova = sum(1 for n in novas if n)
     print(f"itens na base: {len(linhas)} · com categoria antes: {total_velha} · depois: {total_nova}")
     for (velha, nova), n in mudancas.most_common():
         print(f"\n{velha} -> {nova}: {n}")
@@ -90,11 +113,17 @@ def main():
             print(f"    · {ex}")
 
     if args.aplicar:
-        cur.executemany(
-            "UPDATE informatica.itens SET categoria = %s WHERE numero_controle_pncp = %s AND numero_item = %s",
-            novas)
+        mudadas = linhas_mudadas(linhas, categoria_foco)
+        if mudadas:
+            # 1 UPDATE só, a partir de tabela temporária (não 1 ida ao banco por item)
+            cur.execute("CREATE TEMP TABLE tmp_cat (ncp text, num int, cat text) ON COMMIT DROP")
+            psycopg2.extras.execute_values(cur, "INSERT INTO tmp_cat (ncp, num, cat) VALUES %s",
+                                           mudadas, page_size=5000)
+            cur.execute("UPDATE informatica.itens i SET categoria = t.cat FROM tmp_cat t "
+                        "WHERE i.numero_controle_pncp = t.ncp AND i.numero_item = t.num")
         con.commit()
-        print(f"\ngravado: {len(novas)} itens")
+        print(f"
+gravado: {len(mudadas)} itens (de {len(linhas)} medidos)")
     con.close()
 
 
