@@ -184,3 +184,147 @@ def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dic
                 "entrada": "USER_ENTERED" if col == "Edital" else "RAW",
             })
     return plano
+
+
+# ---- Banco ----
+
+def sql_recorte() -> str:
+    """Editais do recorte (linha 1) + os já publicados (pra atualizar cancelamento etc.)."""
+    return """
+        SELECT e.* FROM informatica.editais e
+        WHERE (
+            e.data_fim_vigencia > to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI')
+            AND COALESCE(e.cancelado, FALSE) = FALSE
+            AND COALESCE(e.srp, FALSE) = FALSE
+            AND (e.modalidade_licitacao_nome ILIKE 'Dispensa%%' OR e.modalidade_licitacao_nome ILIKE 'Preg%%Eletr%%')
+            AND EXISTS (SELECT 1 FROM informatica.itens i
+                        WHERE i.numero_controle_pncp = e.numero_controle_pncp AND i.categoria IS NOT NULL)
+        ) OR e.numero_controle_pncp = ANY(%(ids)s)
+        ORDER BY e.data_fim_vigencia, e.numero_controle_pncp
+    """
+
+
+def carregar_recorte(cur, ids_publicados: list[str]) -> list[dict]:
+    cur.execute(sql_recorte(), {"ids": ids_publicados})
+    cols = [d[0] for d in cur.description]
+    editais = [dict(zip(cols, r)) for r in cur.fetchall()]
+    if not editais:
+        return []
+    cur.execute("""
+        SELECT numero_controle_pncp, numero_item, categoria, quantidade, valor_unitario_estimado,
+               orcamento_sigiloso, julgamento
+        FROM informatica.itens WHERE categoria IS NOT NULL AND numero_controle_pncp = ANY(%(ids)s)
+    """, {"ids": [e["numero_controle_pncp"] for e in editais]})
+    cols = [d[0] for d in cur.description]
+    por_edital: dict[str, list[dict]] = {}
+    for r in cur.fetchall():
+        x = dict(zip(cols, r))
+        por_edital.setdefault(x["numero_controle_pncp"], []).append(x)
+    return [linha_edital(e, por_edital.get(e["numero_controle_pncp"], [])) for e in editais]
+
+
+# ---- Google Sheets (conta de serviço) ----
+
+def abrir_planilha():
+    import json
+    import os
+
+    import gspread
+    if os.environ.get("GOOGLE_SA_JSON"):
+        gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
+    else:
+        gc = gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"])
+    return gc.open_by_key(os.environ["PLANILHA_COLETOR_ID"])
+
+
+def garantir_aba(sh):
+    """Cria a aba Editais (linha 1, cabeçalho, congelar, lista de Decisão, proteção com aviso)
+    só se ela não existir. Aba existente não é reformatada (usuário pode ter mexido)."""
+    import gspread
+    try:
+        return sh.worksheet(ABA)
+    except gspread.WorksheetNotFound:
+        pass
+    ws = sh.add_worksheet(title=ABA, rows=1000, cols=len(CABECALHO))
+    ws.update(range_name="A1", values=[[LINHA1]])
+    ws.update(range_name=f"A{LINHA_CABECALHO}", values=[list(CABECALHO)])
+    sid = ws.id
+    i_dec = CABECALHO.index("Decisão")
+    sh.batch_update({"requests": [
+        {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 2}},
+                                   "fields": "gridProperties.frozenRowCount"}},
+        {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 2},
+                        "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
+                        "fields": "userEnteredFormat.textFormat.bold"}},
+        {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 2},
+                        "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "TOP"}},
+                        "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
+        *[{"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 2,
+                                    "startColumnIndex": CABECALHO.index(c),
+                                    "endColumnIndex": CABECALHO.index(c) + 1},
+                          "cell": {"userEnteredFormat": {"numberFormat": {"type": "TEXT"}}},
+                          "fields": "userEnteredFormat.numberFormat"}}
+          for c in ("CNPJ", "UASG", "Encerra")],
+        {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 2,
+                                  "startColumnIndex": CABECALHO.index("Valor ref."),
+                                  "endColumnIndex": CABECALHO.index("Valor ref.") + 1},
+                        "cell": {"userEnteredFormat": {"numberFormat": {"type": "CURRENCY",
+                                                                        "pattern": "R$ #,##0.00"}}},
+                        "fields": "userEnteredFormat.numberFormat"}},
+        {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 2,
+                                         "startColumnIndex": i_dec, "endColumnIndex": i_dec + 1},
+                               "rule": {"condition": {"type": "ONE_OF_LIST",
+                                                      "values": [{"userEnteredValue": d} for d in DECISOES]},
+                                        "showCustomUi": True, "strict": False}}},
+        {"addProtectedRange": {"protectedRange": {
+            "range": {"sheetId": sid, "startColumnIndex": 0, "endColumnIndex": len(COLS_ROBO)},
+            "description": "Colunas do robô (Coletor) — editar pode ser sobrescrito", "warningOnly": True}}},
+    ]})
+    return ws
+
+
+def separar_por_entrada(plano: list[dict]) -> dict[str, list[dict]]:
+    """Agrupa o plano por valueInputOption e remove a chave "entrada" (a API do Sheets rejeita campo extra)."""
+    grupos: dict[str, list[dict]] = {}
+    for e in plano:
+        grupos.setdefault(e["entrada"], []).append({"range": e["range"], "values": e["values"]})
+    return grupos
+
+
+def publicar(simular: bool = False) -> dict:
+    import os
+
+    import psycopg2
+    sh = abrir_planilha()
+    ws = garantir_aba(sh)
+    todas = ws.get_all_values(value_render_option="FORMULA")
+    cabecalho = todas[LINHA_CABECALHO - 1] if len(todas) >= LINHA_CABECALHO else []
+    dados = todas[LINHA_CABECALHO:]
+    i_id = cabecalho.index("ID") if "ID" in cabecalho else None
+    ids = [r[i_id] for r in dados if i_id is not None and i_id < len(r) and r[i_id]]
+
+    con = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        linhas = carregar_recorte(con.cursor(), ids)
+    finally:
+        con.close()
+
+    plano = plano_escrita(cabecalho, dados, linhas)
+    novos = len({l["ID"] for l in linhas} - set(ids))
+    print(f"publicar: {len(linhas)} editais no recorte, {novos} novos, {len(plano)} células a escrever", flush=True)
+    if plano and not simular:
+        for modo, data in separar_por_entrada(plano).items():
+            ws.spreadsheet.values_batch_update({"valueInputOption": modo, "data": data})
+    return {"novos": novos, "celulas": len(plano)}
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--simular", action="store_true", help="só mostra o plano, não escreve")
+    args = ap.parse_args()
+    publicar(simular=args.simular)
+
+
+if __name__ == "__main__":
+    main()

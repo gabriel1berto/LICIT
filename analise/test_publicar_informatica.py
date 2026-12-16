@@ -214,3 +214,37 @@ def test_plano_linha_curta_e_cabecalho_com_celulas_vazias_no_fim():
     plano = _alvos(plano_escrita(cab, dados, [_linha("ID1")]))
     assert plano["Editais!C3"] == "CNPJ:x"
     assert "Editais!A3" not in plano
+
+
+from publicar_informatica import separar_por_entrada, sql_recorte
+
+
+def test_sql_recorte_condicoes():
+    s = sql_recorte()
+    for trecho in ("COALESCE(e.srp, FALSE) = FALSE", "ILIKE 'Dispensa%%'", "ILIKE 'Preg%%Eletr%%'",
+                   "i.categoria IS NOT NULL", "data_fim_vigencia >",
+                   "e.numero_controle_pncp = ANY(%(ids)s)"):
+        assert trecho in s
+
+
+def test_separar_por_entrada_agrupa_remove_chave_e_mantem_ordem():
+    plano = [
+        {"range": "Editais!B3", "values": [["=X"]], "entrada": "USER_ENTERED"},
+        {"range": "Editais!C3", "values": [["01"]], "entrada": "RAW"},
+        {"range": "Editais!E3", "values": [["17/12 08:00"]], "entrada": "RAW"},
+        {"range": "Editais!B4", "values": [["=Y"]], "entrada": "USER_ENTERED"},
+    ]
+    g = separar_por_entrada(plano)
+    assert g == {
+        "USER_ENTERED": [{"range": "Editais!B3", "values": [["=X"]]},
+                         {"range": "Editais!B4", "values": [["=Y"]]}],
+        "RAW": [{"range": "Editais!C3", "values": [["01"]]},
+                {"range": "Editais!E3", "values": [["17/12 08:00"]]}],
+    }
+    assert "entrada" in plano[0]          # não muta a entrada
+
+
+def test_separar_por_entrada_omite_grupo_vazio():
+    assert separar_por_entrada([{"range": "A1", "values": [["x"]], "entrada": "RAW"}]) == {
+        "RAW": [{"range": "A1", "values": [["x"]]}]}
+    assert separar_por_entrada([]) == {}
