@@ -28,3 +28,10 @@ jobs:
         working-directory: analise
         # teto de itens por rodada: o que sobrar entra no dia seguinte (commit por edital)
         run: python coletor_informatica.py --max-itens 1500
+
+      - name: Enriquecer editais abertos (campos do Coletor)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        working-directory: analise
+        # teto por rodada: o que sobrar entra na próxima (commit por edital)
+        run: python coletor_informatica.py --enriquecer --max-enriquecer 1500

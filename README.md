@@ -639,6 +639,24 @@ Calibração 19/nov/2026 #3 (planilha de cotação, itens que não eram produto 
 regressão pega no teste), caixa passiva, "Monitor Imagem" ≥40" (TV/painel). Medido na base inteira (156.368 itens):
 informática 4.340→4.249 (−91), todas as classes revisadas. 65 casos em `test_filtro_informatica.py`.
 
+Calibração 16/dez/2026 (falso negativo 02/dez): `cabo` e `controle remoto` só excluem quando a descrição
+**começa** com eles (antes derrubavam "TECLADO ... cabo 1,5 m", projetor "com controle remoto"). Medido na base
+inteira com `medir_categoria_informatica.py --ref origin/main` antes de aplicar: 521.894 itens; com categoria-foco 5.714 → 6.244 (+566 entram: Teclado/Mouse 165, Monitor 145, Headset 98, SSD 85, Nobreak 35, Webcam 31, Pen drive 7; −36 saem, todos falso positivo revisado: gaveta/case de HD 33, gaveta KVM, bateria de nobreak com código no início, teclado sintetizador). Junto entraram exclusões novas só no início da descrição: gaveta, case, conversor, sintetizador; e o início tolera código numérico ("9140-CABO VGA").
+
+## Campos do Coletor (`campos_informatica.py`, 16/dez/2026)
+
+Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (aditivas, `schema_informatica.sql`):
+- **editais:** `uasg`, `esfera` (F/E/M/D), `capag` ("Federal" | "Estado <nota>" | "Mun <nota>"), `portal`
+  (pelo link de origem), `modo_disputa`, `me_epp_resumo` (todos/alguns/nenhum), `enriquecido_em`; e as da
+  leitura do TR (parte 3, ainda vazias): `habilitacao_flags`, `entrega`, `pagamento`, `modelo_proposta`,
+  `tr_status`, `tr_lido_em`.
+- **itens:** `ncm`, `catmat`, `categoria` (uma das 8 categorias-foco: SSD, RAM, Teclado/Mouse, Headset,
+  Webcam, Nobreak, Monitor, Pen drive — `categoria_foco()`), `criterio`, `tem_resultado`; e da parte 3:
+  `julgamento` (NULL = não verificado — a API não informa lote), `numero_lote`, `spec_tr`, `spec_fonte`.
+- Preenchimento: varredura grava direto; busca por termo é completada por `--enriquecer` (1 chamada à API de
+  consulta + itens por edital aberto, diário no `informatica_coletor.yml`).
+- `uasg` só é gravada quando o portal é Compras.gov.br (fora dele o PNCP devolve `codigoUnidade` = "1", achado 16/dez/2026).
+
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)
 
 | Script | O que faz |
