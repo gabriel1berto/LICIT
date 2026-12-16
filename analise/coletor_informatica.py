@@ -24,7 +24,7 @@ Etapas:
      informatica.varredura_vistos pra não ser baixado de novo.
   4. (--enriquecer) Campos do Coletor (spec 16/dez/2026): UASG, esfera, CAPAG, portal, modo de disputa, ME/EPP; itens com NCM, CATMAT, critério e categoria-foco.
 
-Coleta diária: .github/workflows/informatica_coletor.yml (etapas 1-2) e
+Coleta diária: .github/workflows/informatica_coletor.yml (etapas 1-2 e 4) e
 informatica_varredura.yml (etapa 3).
 
 Uso:
@@ -34,7 +34,7 @@ Uso:
     python coletor_informatica.py --max-itens 200   # teto de editais na etapa 2
     python coletor_informatica.py --so-itens --ufs CE,PE,BA  # prioriza UFs nos itens
     python coletor_informatica.py --varredura --dias 15 --max-varredura 3000  # só a etapa 3
-    python coletor_informatica.py --enriquecer --max-enriquecer 300  # só a etapa 4
+    python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 45  # só a etapa 4
 """
 
 import argparse
@@ -288,26 +288,64 @@ def gravar_campos_edital(cur, ncp: str, campos: dict) -> None:
                 [campos[c] for c in cols] + [ncp])
 
 
-def enriquecer(con, cur, max_editais: int | None) -> None:
-    """Editais abertos ainda sem campos do Coletor: 1 chamada à API de consulta (edital)
-    + itens de novo (NCM/CATMAT/critério/categoria). Commit por edital."""
+# Disjuntor: 20 editais seguidos sem resposta da API = API fora, não adianta insistir.
+MAX_SEM_RESPOSTA = 20
+
+
+def _sql_fila_enriquecer(max_editais: int | None) -> str:
+    """Fila do enriquecer = recorte da planilha: aberto, não cancelado, não-SRP,
+    Dispensa/Pregão Eletrônico (Leilão fora) e com algum item de categoria-foco.
+    Obs.: itens.categoria só existe pra itens gravados após a coluna (ou com backfill);
+    edital cujos itens nunca foram regravados fica fora da fila até o backfill."""
+    return """
+        SELECT e.numero_controle_pncp, e.orgao_cnpj, e.ano, e.numero_sequencial
+        FROM informatica.editais e
+        WHERE e.enriquecido_em IS NULL
+          AND COALESCE(e.cancelado, FALSE) = FALSE
+          AND COALESCE(e.srp, FALSE) = FALSE
+          AND (e.modalidade_licitacao_nome ILIKE 'Dispensa%%'
+               OR e.modalidade_licitacao_nome ILIKE 'Preg%%Eletr%%')
+          AND e.data_fim_vigencia > to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI')
+          AND EXISTS (SELECT 1 FROM informatica.itens i
+                      WHERE i.numero_controle_pncp = e.numero_controle_pncp AND i.categoria IS NOT NULL)
+        ORDER BY e.data_fim_vigencia
+    """ + (f" LIMIT {int(max_editais)}" if max_editais else "")
+
+
+def _deve_parar(sem_resposta_seguidas: int, inicio: float, agora: float, prazo_min: int | None) -> str | None:
+    """Motivo pra interromper o loop do enriquecer, ou None."""
+    if sem_resposta_seguidas >= MAX_SEM_RESPOSTA:
+        return f"{sem_resposta_seguidas} editais seguidos sem resposta da API"
+    if prazo_min is not None and (agora - inicio) >= prazo_min * 60:
+        return f"prazo de {prazo_min} min esgotado"
+    return None
+
+
+def enriquecer(con, cur, max_editais: int | None, prazo_min: int | None = None) -> None:
+    """Editais do recorte da planilha ainda sem campos do Coletor: 1 chamada à API de
+    consulta (edital) + itens de novo (NCM/CATMAT/critério/categoria). Commit por edital.
+    Para por prazo (relógio) ou disjuntor (API sem resposta)."""
     capag_mun, capag_uf = carregar_capag(cur)
-    cur.execute("""
-        SELECT numero_controle_pncp, orgao_cnpj, ano, numero_sequencial
-        FROM informatica.editais
-        WHERE enriquecido_em IS NULL
-          AND COALESCE(cancelado, FALSE) = FALSE
-          AND data_fim_vigencia > to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI')
-        ORDER BY data_fim_vigencia
-    """ + (f" LIMIT {int(max_editais)}" if max_editais else ""))
+    cur.execute(_sql_fila_enriquecer(max_editais))
     fila = cur.fetchall()
     print(f"enriquecer: {len(fila)} edital(is) pendente(s)", flush=True)
+    inicio, sem_resposta = time.time(), 0
     for i, (ncp, cnpj, ano, seq) in enumerate(fila, 1):
+        motivo = _deve_parar(sem_resposta, inicio, time.time(), prazo_min)
+        if motivo:
+            print(f"enriquecer: parando em {i - 1}/{len(fila)}: {motivo}", flush=True)
+            break
         c = _get_json(COMPRA_URL.format(cnpj=cnpj, ano=ano, seq=seq), {}, f"compra {ncp}")
+        if c is None:  # sem consulta do edital, nem baixa os itens
+            sem_resposta += 1
+            time.sleep(PAUSA_ENTRE_ITENS)
+            continue
         itens = buscar_itens(cnpj, ano, seq)
-        if c is None or itens is None:
+        if itens is None:
+            sem_resposta += 1
             time.sleep(PAUSA_ENTRE_ITENS)
             continue  # sem resposta: tenta na próxima rodada
+        sem_resposta = 0
         gravar_itens(cur, ncp, itens)
         campos = campos_edital(c, capag_mun, capag_uf)
         campos["me_epp_resumo"] = me_epp_resumo([x.get("tipoBeneficioNome") for x in itens])
@@ -419,14 +457,15 @@ def main():
     ap.add_argument("--dias", type=int, default=15, help="varredura: encerramento até hoje+N dias")
     ap.add_argument("--max-varredura", type=int, help="varredura: teto de editais verificados por rodada")
     ap.add_argument("--enriquecer", action="store_true",
-                    help="só a etapa 4: campos do Coletor (UASG, CAPAG, portal, NCM...) dos editais abertos")
+                    help="só a etapa 4: campos do Coletor (UASG, CAPAG, portal, NCM...) do recorte da planilha (abertos)")
     ap.add_argument("--max-enriquecer", type=int, help="enriquecer: teto de editais por rodada")
+    ap.add_argument("--prazo-min", type=int, help="enriquecer: para depois de N minutos de relógio")
     args = ap.parse_args()
 
     con, cur = conectar_db()
     if args.enriquecer:
         try:
-            enriquecer(con, cur, args.max_enriquecer)
+            enriquecer(con, cur, args.max_enriquecer, args.prazo_min)
         except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
             print(f"conexão caiu no enriquecer ({e}); resto fica pra próxima rodada", file=sys.stderr)
         con.close()

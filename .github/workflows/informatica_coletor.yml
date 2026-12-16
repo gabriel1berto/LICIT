@@ -33,5 +33,5 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         working-directory: analise
-        # teto por rodada: o que sobrar entra na próxima (commit por edital)
-        run: python coletor_informatica.py --enriquecer --max-enriquecer 1500
+        # recorte da planilha; teto de 400 editais e 45 min por rodada, o que sobrar entra na próxima (commit por edital)
+        run: python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 45

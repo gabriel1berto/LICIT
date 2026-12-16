@@ -164,3 +164,31 @@ def test_gravar_itens_vazio_nao_chama(monkeypatch):
     chamadas = _captura(monkeypatch)
     coletor_informatica.gravar_itens(object(), "NCP1", [])
     assert chamadas == []
+
+
+# ---- enriquecer: fila (recorte da planilha) e freios ----
+
+def test_sql_fila_enriquecer_recorte_planilha():
+    sql = coletor_informatica._sql_fila_enriquecer(400)
+    assert "COALESCE(e.srp, FALSE) = FALSE" in sql
+    assert "ILIKE 'Dispensa%%'" in sql and "ILIKE 'Preg%%Eletr%%'" in sql
+    assert "Leil" not in sql
+    assert "EXISTS" in sql and "i.categoria IS NOT NULL" in sql
+    assert "enriquecido_em IS NULL" in sql
+    assert sql.rstrip().endswith("LIMIT 400")
+
+
+def test_sql_fila_enriquecer_sem_teto():
+    assert "LIMIT" not in coletor_informatica._sql_fila_enriquecer(None)
+
+
+def test_deve_parar_disjuntor():
+    assert coletor_informatica._deve_parar(19, 0, 10, None) is None
+    assert "sem resposta" in coletor_informatica._deve_parar(20, 0, 10, None)
+
+
+def test_deve_parar_prazo():
+    assert coletor_informatica._deve_parar(0, 0, 44 * 60, 45) is None
+    assert "prazo" in coletor_informatica._deve_parar(0, 0, 45 * 60, 45)
+    assert coletor_informatica._deve_parar(0, 0, 99999, None) is None
+
