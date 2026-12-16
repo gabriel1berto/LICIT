@@ -101,7 +101,13 @@ licit/
 │   │                           (abertos + futuros) e coleta os ITENS de cada edital. Schema `informatica`
 │   │                           (`schema_informatica.sql`). Diário via `.github/workflows/informatica_coletor.yml`.
 │   ├── filtro_informatica.py   Categoria do item + cobertura do catálogo GET (sim/talvez/não) + selo do
-│   │                           edital. Calculado na LEITURA, não gravado. Testes: test_filtro_informatica.py.
+│   │                           edital. A categoria ampla segue calculada na LEITURA (radar); a categoria-foco
+│   │                           (`categoria_foco()`, 8 classes) é gravada em `itens.categoria`.
+│   │                           Testes: test_filtro_informatica.py.
+│   ├── campos_informatica.py   Campos do Coletor (UASG, esfera, CAPAG, portal, ME/EPP, NCM/CATMAT...) a partir
+│   │                           do JSON da API; funções puras. Testes: test_campos_informatica.py.
+│   ├── medir_categoria_informatica.py  Mede (e, com --aplicar, grava em lote) o impacto de mudança no filtro
+│   │                           na base inteira (§7.15). Testes: test_medir_categoria_informatica.py.
 │   ├── conectar_informatica.py Editais abertos/futuros + itens classificados (usado por views/radar_informatica.py).
 │   ├── recomputar_filtro.py    Reaplica filtro_pneu.py sem reraspar (quando o filtro muda)
 │   ├── migrar_para_supabase.py Migração one-shot SQLite → Postgres (já rodada, mantida por histórico)
@@ -152,7 +158,7 @@ licit/
 | `onco_coletor_editais.yml` | Onco | diário | Fase 1 onco — busca todos os termos do vocabulário (`analise_onco/coletor_onco.py`) |
 | `onco_coletor_detalhe.yml` | Onco | periódico | Fase 2 onco — processa fila pendente (`coletor_onco_detalhe.py`) |
 | `cotacao_master.yml` | Pneu | diário, 12h UTC / 9h BRT | Ver Anexo Pneu § Cotação Master |
-| `informatica_coletor.yml` | Informática | diário, 05:30 UTC (+ manual) | Busca abertos/futuros + itens pendentes (até 1.500 editais/rodada) |
+| `informatica_coletor.yml` | Informática | diário, 05:30 UTC (+ manual) | Busca abertos/futuros + itens pendentes + `--enriquecer` do recorte da planilha (teto 400 editais / 45 min por rodada) |
 
 Fase 2 não descobre edital novo sozinha — só fase 1 faz isso (API não permite paginar por data). Rodar `coletor_pncp.py --reset` é a única forma de achar processo novo.
 
@@ -640,8 +646,12 @@ regressão pega no teste), caixa passiva, "Monitor Imagem" ≥40" (TV/painel). M
 informática 4.340→4.249 (−91), todas as classes revisadas. 65 casos em `test_filtro_informatica.py`.
 
 Calibração 16/dez/2026 (falso negativo 02/dez): `cabo` e `controle remoto` só excluem quando a descrição
-**começa** com eles (antes derrubavam "TECLADO ... cabo 1,5 m", projetor "com controle remoto"). Medido na base
-inteira com `medir_categoria_informatica.py --ref origin/main` antes de aplicar: 521.894 itens; com categoria-foco 5.714 → 6.244 (+566 entram: Teclado/Mouse 165, Monitor 145, Headset 98, SSD 85, Nobreak 35, Webcam 31, Pen drive 7; −36 saem, todos falso positivo revisado: gaveta/case de HD 33, gaveta KVM, bateria de nobreak com código no início, teclado sintetizador). Junto entraram exclusões novas só no início da descrição: gaveta, case, conversor, sintetizador; e o início tolera código numérico ("9140-CABO VGA").
+**começa** com eles (antes derrubavam "TECLADO ... cabo 1,5 m", projetor "com controle remoto"). Medido na
+base inteira com `medir_categoria_informatica.py --ref origin/main` antes de aplicar: 521.894 itens; com
+categoria-foco 5.714 → 6.244 (+566 entram: Teclado/Mouse 165, Monitor 145, Headset 98, SSD 85, Nobreak 35,
+Webcam 31, Pen drive 7; −36 saem, todos falso positivo revisado: gaveta/case de HD 33, gaveta KVM, bateria de
+nobreak com código no início, teclado sintetizador). Junto entraram exclusões novas só no início da descrição:
+gaveta, case, conversor, sintetizador; e o início tolera código numérico ("9140-CABO VGA").
 
 ## Campos do Coletor (`campos_informatica.py`, 16/dez/2026)
 
@@ -651,10 +661,14 @@ Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (adit
   leitura do TR (parte 3, ainda vazias): `habilitacao_flags`, `entrega`, `pagamento`, `modelo_proposta`,
   `tr_status`, `tr_lido_em`.
 - **itens:** `ncm`, `catmat`, `categoria` (uma das 8 categorias-foco: SSD, RAM, Teclado/Mouse, Headset,
-  Webcam, Nobreak, Monitor, Pen drive — `categoria_foco()`), `criterio`, `tem_resultado`; e da parte 3:
+  Webcam, Nobreak, Monitor, Pen drive — `categoria_foco()` em `filtro_informatica.py`), `criterio`, `tem_resultado`; e da parte 3:
   `julgamento` (NULL = não verificado — a API não informa lote), `numero_lote`, `spec_tr`, `spec_fonte`.
 - Preenchimento: varredura grava direto; busca por termo é completada por `--enriquecer` (1 chamada à API de
-  consulta + itens por edital aberto, diário no `informatica_coletor.yml`).
+  consulta + itens por edital, diário no `informatica_coletor.yml`). O enriquecer cobre só o recorte da
+  planilha (aberto, não-SRP, Dispensa/Pregão Eletrônico, com item de categoria-foco), para por prazo
+  (`--prazo-min`) ou após 20 editais seguidos sem resposta da API.
+- `me_epp_resumo` conta como reservado o item com `beneficio_nome` contendo "exclusiva" ou "cota reservada"
+  ("Subcontratação" não conta).
 - `uasg` só é gravada quando o portal é Compras.gov.br (fora dele o PNCP devolve `codigoUnidade` = "1", achado 16/dez/2026).
 
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)

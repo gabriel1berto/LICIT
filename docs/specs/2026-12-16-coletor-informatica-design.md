@@ -68,7 +68,8 @@ não verificado) · *`numero_lote`* · `quantidade` · `unidade_medida` · `valo
 
 Fontes: API PNCP `api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}` (edital) e
 `api/pncp/v1/.../itens` (itens). **A API não informa lote/grupo** — `julgamento` só vem do TR; até lá
-fica `não verificado` (nunca assumir "por item").
+fica `não verificado` (nunca assumir "por item"): `julgamento` NULL no banco = não verificado, e a planilha
+mostra o texto "não verificado".
 
 **Categorias (8, vigentes desde 10/12/2026):** SSD · RAM · Teclado/Mouse · Headset · Webcam ·
 Nobreak (inclui estabilizador tipo nobreak) · Monitor · Pen drive. Categoria passa a ser **gravada**
@@ -126,7 +127,7 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 
 | Etapa | Onde | Quando | Faz |
 |---|---|---|---|
-| Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API |
+| Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API; o enriquecer (campos do edital, NCM/CATMAT) roda só no recorte da planilha |
 | Publicar | GitHub Actions (novo) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
 | Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
 
