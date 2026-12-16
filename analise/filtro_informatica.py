@@ -41,7 +41,7 @@ _EXCLUI = re.compile(
     r"|\btoner|\bcartucho|\btinta\b|\bcilindro|\bfusor|\bbateria (para|p/|de) (no.?break|nobreak)|\bbaterias? selada"
     r"|multiparam|sinais vitais|cardiac|fetal|oximetr|pressao arterial|hospitalar|paciente|\becg\b|desfibril"
     r"|glicose|glicemi|holter|\bmapa\b|cardiotoc|\buti\b|anestesi|uso medico|cirurgi|mamograf|optotipo"
-    r"|teclado (musical|arranjador|eletronico)|\bpiano"
+    r"|teclado (musical|arranjador|eletronico|sintetizador)|\bsintetizador|\bpiano"
     r"|suporte (para|p/|de) (monitor|projetor|tv)|\btela de projecao|\btela retratil|\bcapa\b|\bpelicula"
     r"|\bmouse ?pad|\blampada (para|p/|de) projetor"
     # achados 09/dez/2026 (varredura por data, todos os itens): EPI auditivo, audiometria,
@@ -59,7 +59,9 @@ _EXCLUI = re.compile(
 
 # Descrição que COMEÇA com acessório/componente nunca é o equipamento em si
 # ("SUPORTE: ... PARA TVS, MONITORES", "Bateria estacionária ... para nobreak").
-_EXCLUI_INICIO = re.compile(r"^\W*(suporte|bateria|cabo|controle remoto|gabinete|fonte (?!de alimentacao ininterrupta|alimentacao ininterrupta)|"
+# Fix round 1 (16/dez/2026): código numérico no início ("9140-CABO ...") não pode furar a âncora.
+_EXCLUI_INICIO = re.compile(r"^[\W\d]*(suporte|bateria|cabo|controle remoto|gabinete|gaveta|case|conversor|"
+                            r"fonte (?!de alimentacao ininterrupta|alimentacao ininterrupta)|"
                             r"adaptador|carregador|capa|pelicula|mochila|bolsa)\b", _F)
 
 # Termo de categoria só vale no COMEÇO da descrição (achado 19/nov/2026, 1ª coleta):

@@ -30,12 +30,16 @@ load_dotenv()
 
 def _carregar_regra_antiga(ref: str):
     """Importa filtro_informatica.py de um commit antigo como módulo separado."""
-    src = subprocess.check_output(["git", "show", f"{ref}:analise/filtro_informatica.py"], text=True)
+    # encoding explícito: sem ele o Windows decodifica com cp1252 e quebra no UTF-8 do fonte
+    src = subprocess.check_output(["git", "show", f"{ref}:analise/filtro_informatica.py"], encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
         f.write(src)
-    spec = importlib.util.spec_from_file_location("filtro_antigo", f.name)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    try:
+        spec = importlib.util.spec_from_file_location("filtro_antigo", f.name)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        os.unlink(f.name)
     if hasattr(mod, "categoria_foco"):
         return mod.categoria_foco
     # ref anterior à Task 1: aplica o mapa novo por cima da categoria_item antiga

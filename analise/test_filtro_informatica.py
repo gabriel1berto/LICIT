@@ -176,3 +176,31 @@ CASOS_FN_CABO = [
 def test_cabo_e_controle_remoto_so_no_inicio(descricao, esperado):
     from filtro_informatica import categoria_item
     assert categoria_item(descricao) == esperado
+
+
+# Fix round 1 (16/dez/2026): falsos positivos achados na medição contra a base real.
+CASOS_FP_FIX1 = [
+    # F2: gaveta/case para HD não é SSD
+    ("GAVETA DISCO RIGIDO 2,5 USB 3.0", None),
+    ("Case para HD externo 2,5 polegadas USB", None),
+    # F3: teclado sintetizador é instrumento musical
+    ("TECLADO SINTETIZADOR PROFISSIONAL DE 61 TECLAS COM SENSIBILIDADE AO TOQUE", None),
+    # F4: conversor de vídeo cita monitor no meio
+    ("CONVERSOR VIDEO COMPATIBILIDADE: MONITORES E CAMERAS DE VIDEO, CONECTOR ENTRADA: USB/HDMI", None),
+    # F5: código numérico no início não pode derrubar a exclusão por início
+    ("9140-CABO VGA PARA MONITOR 1,5M VGA X VGA", None),
+    # guardas: item real com código no início continua classificado
+    ("0007349 - Webcam Full HD1080P com microfone", "Webcam"),
+    ("(ID154099) MONITOR DE VIDEO, Tecnologia Tela: IPS; Tamanho: 27", "Monitor"),
+]
+
+
+@pytest.mark.parametrize("descricao,esperado", CASOS_FP_FIX1)
+def test_falsos_positivos_fix1(descricao, esperado):
+    from filtro_informatica import categoria_item
+    assert categoria_item(descricao) == esperado
+
+
+def test_hd_externo_continua_ssd_no_foco():
+    from filtro_informatica import categoria_foco
+    assert categoria_foco("HD EXTERNO 1TB USB 3.0") == "SSD"
