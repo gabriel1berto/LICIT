@@ -69,7 +69,7 @@ não verificado) · *`numero_lote`* · `quantidade` · `unidade_medida` · `valo
 Fontes: API PNCP `api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}` (edital) e
 `api/pncp/v1/.../itens` (itens). **A API não informa lote/grupo** — `julgamento` só vem do TR; até lá
 fica `não verificado` (nunca assumir "por item"): `julgamento` NULL no banco = não verificado, e a planilha
-mostra o texto "não verificado".
+mostra **célula vazia** até o TR ser lido.
 
 **Categorias (8, vigentes desde 10/12/2026):** SSD · RAM · Teclado/Mouse · Headset · Webcam ·
 Nobreak (inclui estabilizador tipo nobreak) · Monitor · Pen drive. Categoria passa a ser **gravada**

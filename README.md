@@ -682,7 +682,9 @@ compartilhada com o e-mail da conta (Editor).
   cabeçalho** (pode reordenar/mover colunas e ordenar linhas). Só as 16 colunas do robô são escritas, e só
   quando o valor mudou; **Decisão** e **Obs** nunca. Edital novo entra depois da última linha; nada é apagado.
 - Aba sem coluna do robô ou com ID repetido → para sem escrever (`CabecalhoInvalido`).
-- `python publicar_informatica.py --simular` mostra o plano sem escrever.
+- `python publicar_informatica.py --simular` só lê e mostra contagens (editais, novos, células); não escreve.
+- Para tirar um edital da lista, marque Decisão = NÃO; apagar a linha não adianta — ela volta na próxima rodada se o edital ainda estiver no recorte.
+- A comparação da coluna Edital é canônica (URL + rótulo): `;` ou `,` na fórmula HYPERLINK, espaços e caixa não geram reescrita.
 - Escrita em 2 lotes: `Edital` (fórmula HYPERLINK com `;`, exige planilha em locale pt_BR) vai USER_ENTERED; as outras colunas vão RAW (CNPJ/UASG/Encerra ficam texto — sem perder zero à esquerda nem virar data).
 - `--simular` só lê: se a aba não existe, avisa quantos editais entrariam; nada é criado nem escrito.
 - A grade cresce sozinha (`add_rows`) quando o plano passa da última linha.
