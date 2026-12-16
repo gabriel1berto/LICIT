@@ -122,8 +122,7 @@ def main():
             cur.execute("UPDATE informatica.itens i SET categoria = t.cat FROM tmp_cat t "
                         "WHERE i.numero_controle_pncp = t.ncp AND i.numero_item = t.num")
         con.commit()
-        print(f"
-gravado: {len(mudadas)} itens (de {len(linhas)} medidos)")
+        print(f"\ngravado: {len(mudadas)} itens (de {len(linhas)} medidos)")
     con.close()
 
 
