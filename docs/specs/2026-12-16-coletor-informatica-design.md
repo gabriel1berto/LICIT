@@ -10,7 +10,7 @@ Lista de editais de informática pronta pra decisão, atualizada sozinha, numa p
 depender de sessão com o Claude pra existir. Substitui a aba semanal manual (S3/DEZ e anteriores).
 
 Critérios de "sólido" (definidos pelo usuário):
-1. **Roda sem lembrar** — agendado; alerta só quando falha ou tem algo pra decidir.
+1. **Roda sem lembrar** — agendado; falha de job chega no e-mail padrão do GitHub.
 2. **Não erra spec** — prefere "⚠️ conferir" / "TR não informa" a chutar.
 3. **Planilha não quebra** — robô nunca escreve em coluna do usuário nem acha linha por posição.
 4. **Usuário entende e mexe** — regras simples, documentadas, visíveis na própria planilha.
@@ -25,10 +25,10 @@ PNCP ──(busca por termo 1x/dia + varredura 2x/dia, já existem)──▶ Pos
                                                      job PUBLICAR (filtro da linha 1)
                                                                       │
                                                                       ▼
-                                              Planilha "Coletor Informática" — aba Editais / Itens
+                                                   Planilha "Coletor Informática" — aba Editais
                                                                       │  usuário marca "Ler TR"
                                                                       ▼
-                                   Camada 2: Claude Code neste PC (agendado) → JSON → validador → banco
+                              Leitura do TR: Claude Code neste PC (agendado) → JSON → validador → banco
 ```
 
 - **Banco = fonte da verdade bruta.** Guarda todo edital coletado, sem cortar por CAPAG, portal ou SRP.
@@ -55,7 +55,7 @@ Tabelas existentes `editais` e `itens`, ligadas por `numero_controle_pncp`. Colu
 *`portal`* (derivado de `link_sistema_origem`) · `link_sistema_origem` · `titulo`/`descricao` ·
 `data_inicio_vigencia` · `data_fim_vigencia` · `situacao_nome` · `cancelado` · `valor_total_estimado` ·
 *`me_epp_resumo`* (todos/alguns/nenhum, dos itens) · *`habilitacao_flags`* · *`entrega`* · *`pagamento`* ·
-*`modelo_proposta`* (bool) · *`tr_status`* (pendente / regra / lido / ilegível / sem TR) · *`tr_lido_em`* ·
+*`modelo_proposta`* (bool) · *`tr_status`* (pendente / lido / ilegível / sem TR / rejeitado) · *`tr_lido_em`* ·
 `termos` · `coletado_em` · `itens_coletados_em`
 
 **`itens`** — 1 linha por item
@@ -116,19 +116,11 @@ Robô nunca escreve em Q e R. Cancelado depois de publicado: linha fica, B ganha
 
 **Coluna O — Habilitação:** só pontos de atenção, um por linha. Rótulos da lista fechada:
 
-| Camada 1 (regra) | Camada 2 (Claude Code) |
-|---|---|
-| só ⚠️: `⚠️ Atestado?` · `⚠️ Amostra?` · `⚠️ Lote?` · `⚠️ Instalação/serviço?` | ⛔/⚠️ confirmados: `⛔ Atestado` · `⛔ Amostra` · `⛔ Lote/global` · `⛔ Instalação/serviço` · `⚠️ Amostra opcional` · `⚠️ Lote? conferir` · `⚠️ TR ≠ PNCP` |
+`⛔ Atestado` · `⛔ Amostra` · `⛔ Lote/global` · `⛔ Instalação/serviço` · `⚠️ Amostra opcional` ·
+`⚠️ Lote? conferir` · `⚠️ TR ≠ PNCP`
 
-Nada a atentar = `—`. Detalhe (cláusula, divergência) vai na **nota da célula**, não no texto.
+M–P ficam **vazias** até a leitura do TR (edital marcado `Ler TR`). Lido e nada a atentar = `—`. Detalhe (cláusula, divergência) vai na **nota da célula**, não no texto.
 Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de atenção).
-
-### 4.2 Aba `Itens`
-
-1 linha por item de interesse (categoria não nula) dos editais da aba `Editais`:
-ID item · ID edital · nº · categoria · descrição PNCP · NCM · qtde · unidade · valor unitário ·
-critério · ME/EPP · spec do TR · fonte da spec. Mesmas regras de escrita (§2.1). Alimenta a Cotação
-(ferramenta 2).
 
 ## 5. Execução
 
@@ -136,36 +128,33 @@ critério · ME/EPP · spec do TR · fonte da spec. Mesmas regras de escrita (§
 |---|---|---|---|
 | Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API |
 | Publicar | GitHub Actions (novo) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
-| Camada 1 — regra | GitHub Actions (novo) | junto com Publicar, editais com `tr_status = pendente` | baixa TR, extrai texto, marca só ⚠️ por palavra-chave; preenche M–P com ⚠️/"pendente" |
-| Camada 2 — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
-| Alertas | Telegram | por evento | ver §6 |
+| Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
 
-### 5.1 Camada 2 — regras duras
+### 5.1 Leitura do TR — regras duras
 
 - Claude Code **só lê PDF e grava JSON**. Não escreve na planilha nem no banco (incidente 23/jul,
   CLAUDE.md §7.16).
 - Script determinístico valida o JSON: campos obrigatórios, rótulos só da lista fechada, toda spec com
-  fonte (página/cláusula), nada além do schema. Inválido = rejeita e alerta; nunca grava parcial.
+  fonte (página/cláusula), nada além do schema. Inválido = rejeita; nunca grava parcial.
 - Texto extraído abaixo de `LIMIAR_CHARS_CONFIAVEIS` ou PDF escaneado → `⚠️ TR ilegível — conferir`
   (CLAUDE.md §7.7). Sem TR no PNCP → `⚠️ sem TR no PNCP — pedir ao órgão`.
 - Roda com a assinatura do usuário (sem API paga). PC desligado → Agendador roda na próxima vez que ligar.
+- JSON rejeitado → coluna O mostra `⚠️ leitura rejeitada — conferir`; nada é gravado parcial.
 - Leitura concluída não altera a Decisão do usuário; grava "TR lido em dd/mm" na nota da coluna O.
 
-## 6. Alertas (Telegram)
+## 6. Falhas
 
-- Job de coleta/publicação/camada falhou → alerta + link do log.
-- Edital novo na lista encerrando em < 48 h → alerta (nome, encerra, itens).
-- `Ler TR` sem TR disponível ou JSON rejeitado → alerta.
+Sem canal de alerta próprio (simplificação, 16/12/2026). Falha de job no GitHub Actions = e-mail
+padrão do GitHub. Falha na leitura do TR (JSON rejeitado, TR ilegível, sem TR) aparece na própria
+coluna O da linha (`⚠️ …`).
 
 ## 7. Testes
 
 - **Categoria:** suíte atual de `filtro_informatica` + regressão dos casos reais (cabo/teclado, toner,
   controle remoto, protetor auricular, tablete, projetor de iluminação).
-- **Camada 1:** gabarito = ~100 editais da S3/DEZ já classificados à mão (coluna Habilitação).
-  Medir acerto/erro antes de ligar; regra nova só entra com caso de teste.
 - **Publicar:** planilha cópia; ordenar linhas, mover coluna, editar Q/R → provar que robô acha a linha
   certa, escreve pela coluna certa e nunca toca Q/R.
-- **Validador camada 2:** rejeita rótulo fora da lista, spec sem fonte, campo extra, JSON truncado.
+- **Validador da leitura do TR:** rejeita rótulo fora da lista, spec sem fonte, campo extra, JSON truncado.
 
 ## 8. Ordem de construção
 
@@ -173,14 +162,13 @@ Uma fatia por vez; cada uma testada e aprovada pelo usuário antes da próxima (
 
 1. **Banco:** colunas novas + preenchimento das que vêm da API (UASG, modo de disputa, esfera, CAPAG,
    portal, NCM, CATMAT, critério, categoria gravada + fixes do filtro).
-2. **Publicar:** planilha nova, linha 1, abas `Editais`/`Itens` (A–L; M–P "pendente").
-3. **Camada 1:** regra ⚠️.
-4. **Camada 2:** Claude Code local com `Ler TR`.
-5. **Alertas** Telegram.
+2. **Publicar:** planilha nova, linha 1, aba `Editais` (A–L; M–P vazias).
+3. **Leitura do TR:** Claude Code local com `Ler TR`.
 
 ## 9. Fora de escopo
 
-- Catálogo/preço de fornecedor, recomendação de produto (ferramenta 2).
+- Catálogo/preço de fornecedor, recomendação de produto, aba `Itens` na planilha (ferramenta 2).
+- Leitura do TR por regra/palavra-chave (cortada 16/12/2026 — só leitura sob demanda).
 - Resultado de disputa, vencedor, marca (ferramenta 3).
 - Proposta, declarações, pacote de habilitação (ferramenta 4).
 - Coleta de pregão SRP na planilha (banco continua guardando).
