@@ -70,3 +70,31 @@ def test_campos_item_api_itens():
 def test_campos_item_sem_campos_opcionais():
     assert campos_item({"descricao": "Arroz tipo 1"}) == {
         "ncm": None, "catmat": None, "categoria": None, "criterio": None, "tem_resultado": None}
+
+
+class _CurFalso:
+    def __init__(self, respostas):
+        self.respostas, self.sql = list(respostas), []
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+    def fetchall(self):
+        return self.respostas.pop(0)
+
+
+def test_carregar_capag_monta_mapas():
+    from coletor_informatica import carregar_capag
+    cur = _CurFalso([[(3550308, "A"), ("2304400", "C")], [("SP", "A"), ("CE", "B+")]])
+    mun, uf = carregar_capag(cur)
+    assert mun == {3550308: "A", 2304400: "C"}
+    assert uf == {"SP": "A", "CE": "B+"}
+
+
+def test_gravar_campos_edital_so_colunas_conhecidas():
+    from coletor_informatica import gravar_campos_edital
+    cur = _CurFalso([])
+    gravar_campos_edital(cur, "X-1", {"uasg": "926495", "esfera": "E", "capag": "Estado A",
+                                      "portal": "Compras.gov.br", "modo_disputa": "Aberto",
+                                      "srp": False, "me_epp_resumo": "nenhum"})
+    sql, params = cur.sql[0]
+    assert "UPDATE informatica.editais SET" in sql and "enriquecido_em = now()" in sql
+    assert params[-1] == "X-1"

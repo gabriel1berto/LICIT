@@ -22,6 +22,7 @@ Etapas:
      da busca por termo, que só olha o objeto: "aquisição de materiais diversos" com
      mouse/RAM dentro não aparecia (achado 09/dez/2026). Edital sem informática fica em
      informatica.varredura_vistos pra não ser baixado de novo.
+  4. (--enriquecer) Campos do Coletor (spec 16/dez/2026): UASG, esfera, CAPAG, portal, modo de disputa, ME/EPP; itens com NCM, CATMAT, critério e categoria-foco.
 
 Coleta diária: .github/workflows/informatica_coletor.yml (etapas 1-2) e
 informatica_varredura.yml (etapa 3).
@@ -33,6 +34,7 @@ Uso:
     python coletor_informatica.py --max-itens 200   # teto de editais na etapa 2
     python coletor_informatica.py --so-itens --ufs CE,PE,BA  # prioriza UFs nos itens
     python coletor_informatica.py --varredura --dias 15 --max-varredura 3000  # só a etapa 3
+    python coletor_informatica.py --enriquecer --max-enriquecer 300  # só a etapa 4
 """
 
 import argparse
@@ -45,6 +47,7 @@ import psycopg2
 from curl_cffi import requests
 from dotenv import load_dotenv
 
+from campos_informatica import campos_edital, campos_item, me_epp_resumo
 from filtro_informatica import categoria_item
 
 load_dotenv()
@@ -52,6 +55,7 @@ load_dotenv()
 BASE_URL = "https://pncp.gov.br/api/search/"
 ITENS_URL = "https://pncp.gov.br/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}/itens"
 CONSULTA_URL = "https://pncp.gov.br/api/consulta/v1/contratacoes/proposta"
+COMPRA_URL = "https://pncp.gov.br/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}"
 # Compra de bem: pregão eletrônico (6), pregão presencial (7), dispensa (8).
 MODALIDADES_VARREDURA = (8, 6, 7)
 HEADERS = {
@@ -232,18 +236,73 @@ def coletar_itens(con, cur, max_editais: int | None, ufs: list[str] | None = Non
 
 def gravar_itens(cur, ncp: str, itens: list[dict]) -> None:
     for x in itens:
+        f = campos_item(x)
         cur.execute("""
             INSERT INTO informatica.itens (
                 numero_controle_pncp, numero_item, descricao, quantidade, unidade_medida,
                 valor_unitario_estimado, valor_total, material_ou_servico, beneficio_nome,
-                orcamento_sigiloso
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (numero_controle_pncp, numero_item) DO NOTHING
+                orcamento_sigiloso, ncm, catmat, categoria, criterio, tem_resultado
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (numero_controle_pncp, numero_item) DO UPDATE SET
+                ncm = EXCLUDED.ncm, catmat = EXCLUDED.catmat, categoria = EXCLUDED.categoria,
+                criterio = EXCLUDED.criterio, tem_resultado = EXCLUDED.tem_resultado
         """, (
             ncp, x.get("numeroItem"), x.get("descricao"), x.get("quantidade"),
             x.get("unidadeMedida"), x.get("valorUnitarioEstimado"), x.get("valorTotal"),
             x.get("materialOuServicoNome"), x.get("tipoBeneficioNome"), x.get("orcamentoSigiloso"),
+            f["ncm"], f["catmat"], f["categoria"], f["criterio"], f["tem_resultado"],
         ))
+
+
+# ---- Etapa 4: enriquecer (campos do Coletor que a busca por termo não traz) ----
+
+_COLS_EDITAL = ("uasg", "esfera", "capag", "portal", "modo_disputa", "srp", "me_epp_resumo")
+
+
+def carregar_capag(cur) -> tuple[dict, dict]:
+    """(município ibge->nota, uf->nota) das tabelas capag.* (importadas 1x, importar_capag.py)."""
+    cur.execute("SELECT codigo_ibge, capag FROM capag.municipios")
+    mun = {int(c): n for c, n in cur.fetchall() if str(c).isdigit()}
+    cur.execute("SELECT uf, capag FROM capag.estados")
+    uf = dict(cur.fetchall())
+    return mun, uf
+
+
+def gravar_campos_edital(cur, ncp: str, campos: dict) -> None:
+    cols = [c for c in _COLS_EDITAL if c in campos]
+    sets = ", ".join(f"{c} = %s" for c in cols)
+    cur.execute(f"UPDATE informatica.editais SET {sets}, enriquecido_em = now() WHERE numero_controle_pncp = %s",
+                [campos[c] for c in cols] + [ncp])
+
+
+def enriquecer(con, cur, max_editais: int | None) -> None:
+    """Editais abertos ainda sem campos do Coletor: 1 chamada à API de consulta (edital)
+    + itens de novo (NCM/CATMAT/critério/categoria). Commit por edital."""
+    capag_mun, capag_uf = carregar_capag(cur)
+    cur.execute("""
+        SELECT numero_controle_pncp, orgao_cnpj, ano, numero_sequencial
+        FROM informatica.editais
+        WHERE enriquecido_em IS NULL
+          AND COALESCE(cancelado, FALSE) = FALSE
+          AND data_fim_vigencia > to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI')
+        ORDER BY data_fim_vigencia
+    """ + (f" LIMIT {int(max_editais)}" if max_editais else ""))
+    fila = cur.fetchall()
+    print(f"enriquecer: {len(fila)} edital(is) pendente(s)", flush=True)
+    for i, (ncp, cnpj, ano, seq) in enumerate(fila, 1):
+        c = _get_json(COMPRA_URL.format(cnpj=cnpj, ano=ano, seq=seq), {}, f"compra {ncp}")
+        itens = buscar_itens(cnpj, ano, seq)
+        if c is None or itens is None:
+            time.sleep(PAUSA_ENTRE_ITENS)
+            continue  # sem resposta: tenta na próxima rodada
+        gravar_itens(cur, ncp, itens)
+        campos = campos_edital(c, capag_mun, capag_uf)
+        campos["me_epp_resumo"] = me_epp_resumo([x.get("tipoBeneficioNome") for x in itens])
+        gravar_campos_edital(cur, ncp, campos)
+        con.commit()
+        if i % 50 == 0 or i == len(fila):
+            print(f"  {i}/{len(fila)} enriquecidos", flush=True)
+        time.sleep(PAUSA_ENTRE_ITENS)
 
 
 # ---- Etapa 3: varredura por data (sem termo) ----
@@ -295,6 +354,7 @@ def upsert_edital_consulta(cur, c: dict) -> None:
 
 def coletar_varredura(con, cur, dias: int, max_editais: int | None) -> None:
     abertos = listar_abertos(dias)
+    capag_mun, capag_uf = carregar_capag(cur)
     cur.execute("""
         SELECT numero_controle_pncp FROM informatica.editais WHERE itens_coletados_em IS NOT NULL
         UNION SELECT numero_controle_pncp FROM informatica.varredura_vistos
@@ -317,6 +377,9 @@ def coletar_varredura(con, cur, dias: int, max_editais: int | None) -> None:
         if cats:
             upsert_edital_consulta(cur, c)
             gravar_itens(cur, c["numeroControlePNCP"], itens)
+            campos = campos_edital(c, capag_mun, capag_uf)
+            campos["me_epp_resumo"] = me_epp_resumo([x.get("tipoBeneficioNome") for x in itens])
+            gravar_campos_edital(cur, c["numeroControlePNCP"], campos)
             cur.execute("UPDATE informatica.editais SET itens_coletados_em = now() WHERE numero_controle_pncp = %s",
                         (c["numeroControlePNCP"],))
             achados += 1
@@ -342,9 +405,19 @@ def main():
                     help="só a etapa 3: varre toda dispensa/pregão aberto por data e lê os itens")
     ap.add_argument("--dias", type=int, default=15, help="varredura: encerramento até hoje+N dias")
     ap.add_argument("--max-varredura", type=int, help="varredura: teto de editais verificados por rodada")
+    ap.add_argument("--enriquecer", action="store_true",
+                    help="só a etapa 4: campos do Coletor (UASG, CAPAG, portal, NCM...) dos editais abertos")
+    ap.add_argument("--max-enriquecer", type=int, help="enriquecer: teto de editais por rodada")
     args = ap.parse_args()
 
     con, cur = conectar_db()
+    if args.enriquecer:
+        try:
+            enriquecer(con, cur, args.max_enriquecer)
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            print(f"conexão caiu no enriquecer ({e}); resto fica pra próxima rodada", file=sys.stderr)
+        con.close()
+        return
     if args.varredura:
         try:
             coletar_varredura(con, cur, args.dias, args.max_varredura)
