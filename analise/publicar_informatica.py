@@ -111,3 +111,60 @@ def linha_edital(e: dict, itens: list[dict]) -> dict:
         "Habilitação": "\n".join(flags) if flags else ("—" if lido else ""),
         "Tipo de precificação": "Modelo de proposta" if e.get("modelo_proposta") else "",
     }
+
+
+# ---- Plano de escrita (puro) ----
+
+class CabecalhoInvalido(Exception):
+    """Aba fora do padrão: falta coluna do robô ou ID repetido — não escreve nada."""
+
+
+def _letra(idx0: int) -> str:
+    s, n = "", idx0 + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _igual(atual: str, novo) -> bool:
+    if isinstance(novo, (int, float)):
+        try:
+            return float(str(atual).replace(",", ".")) == float(novo)
+        except ValueError:
+            return False
+    return str(atual) == str(novo)
+
+
+def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dict]) -> list[dict]:
+    """Células a escrever. Linha pelo ID, coluna pelo cabeçalho, só colunas do robô, só o que mudou."""
+    pos = {nome.strip(): i for i, nome in enumerate(cabecalho) if nome and nome.strip()}
+    faltando = [c for c in COLS_ROBO if c not in pos]
+    if faltando:
+        raise CabecalhoInvalido(f"aba {ABA} sem coluna(s) do robô: {faltando}")
+    i_id = pos["ID"]
+    linha_do_id: dict[str, int] = {}
+    ultima_ocupada = LINHA_CABECALHO
+    for k, row in enumerate(dados):
+        n = PRIMEIRA_LINHA_DADOS + k
+        if any(str(v).strip() for v in row):
+            ultima_ocupada = n
+        id_ = str(row[i_id]).strip() if i_id < len(row) else ""
+        if id_:
+            if id_ in linha_do_id:
+                raise CabecalhoInvalido(f"ID repetido na aba {ABA}: {id_} (linhas {linha_do_id[id_]} e {n})")
+            linha_do_id[id_] = n
+
+    plano, proxima = [], ultima_ocupada + 1
+    for l in linhas:
+        n = linha_do_id.get(l["ID"])
+        atual = dados[n - PRIMEIRA_LINHA_DADOS] if n else []
+        if not n:
+            n, proxima = proxima, proxima + 1
+        for col in COLS_ROBO:
+            j = pos[col]
+            velho = atual[j] if j < len(atual) else ""
+            if atual and _igual(velho, l[col]):
+                continue
+            plano.append({"range": f"{ABA}!{_letra(j)}{n}", "values": [[l[col]]]})
+    return plano

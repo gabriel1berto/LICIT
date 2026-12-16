@@ -93,3 +93,81 @@ def test_linha_edital_campos_nulos_viram_vazio():
     e = dict(EDITAL, uasg=None, capag=None, me_epp_resumo=None, modo_disputa=None)
     l = linha_edital(e, ITENS)
     assert (l["UASG"], l["Esfera / CAPAG"], l["ME/EPP"], l["Modo de disputa"]) == ("", "", "", "")
+
+
+from publicar_informatica import CABECALHO, CabecalhoInvalido, plano_escrita  # noqa: E402
+
+
+def _linha(id_, valor="x"):
+    l = {c: f"{c}:{valor}" for c in COLS_ROBO}
+    l["ID"] = id_
+    return l
+
+
+def _alvos(plano):
+    return {p["range"]: p["values"][0][0] for p in plano}
+
+
+def test_plano_novo_edital_vai_depois_da_ultima_linha():
+    dados = [["A1"] + [""] * 17, ["A2"] + [""] * 17]          # linhas 3 e 4 ocupadas
+    plano = _alvos(plano_escrita(list(CABECALHO), dados, [_linha("NOVO")]))
+    assert plano["Editais!A5"] == "NOVO"
+    assert plano["Editais!B5"] == "Edital:x"
+    assert "Editais!Q5" not in plano and "Editais!R5" not in plano   # Decisão/Obs nunca
+
+
+def test_plano_existente_atualiza_so_o_que_mudou_e_so_colunas_do_robo():
+    linha_atual = [f"{c}:x" for c in CABECALHO]
+    linha_atual[0] = "ID1"
+    linha_atual[16], linha_atual[17] = "SIM", "minha nota"
+    nova = _linha("ID1")
+    nova["Portal"] = "Portal:y"
+    plano = _alvos(plano_escrita(list(CABECALHO), [linha_atual], [nova]))
+    assert plano == {"Editais!H3": "Portal:y"}
+
+
+def test_plano_acha_linha_pelo_id_mesmo_com_linhas_reordenadas():
+    dados = [["ID2"] + [""] * 17, ["ID1"] + [""] * 17]
+    plano = _alvos(plano_escrita(list(CABECALHO), dados, [_linha("ID1")]))
+    assert plano["Editais!B4"] == "Edital:x"
+    assert not any(r.endswith("3") for r in plano)
+
+
+def test_plano_acha_coluna_pelo_cabecalho_mesmo_com_coluna_movida():
+    cab = list(CABECALHO)
+    cab[7], cab[8] = cab[8], cab[7]        # usuário trocou Portal e Esfera / CAPAG de lugar
+    plano = _alvos(plano_escrita(cab, [], [_linha("N")]))
+    assert plano["Editais!H3"] == "Esfera / CAPAG:x"
+    assert plano["Editais!I3"] == "Portal:x"
+
+
+def test_plano_coluna_extra_do_usuario_e_ignorada():
+    cab = list(CABECALHO) + ["Minha coluna"]
+    plano = _alvos(plano_escrita(cab, [], [_linha("N")]))
+    assert "Editais!S3" not in plano
+
+
+def test_plano_cabecalho_sem_coluna_do_robo_falha():
+    cab = [c for c in CABECALHO if c != "Portal"]
+    with pytest.raises(CabecalhoInvalido):
+        plano_escrita(cab, [], [_linha("N")])
+
+
+def test_plano_id_duplicado_na_aba_falha():
+    dados = [["ID1"] + [""] * 17, ["ID1"] + [""] * 17]
+    with pytest.raises(CabecalhoInvalido):
+        plano_escrita(list(CABECALHO), dados, [_linha("ID1")])
+
+
+def test_plano_linhas_vazias_no_meio_nao_viram_posicao_de_novo():
+    dados = [["ID1"] + [""] * 17, [""] * 18, ["ID3"] + [""] * 17]   # linha 4 vazia
+    plano = _alvos(plano_escrita(list(CABECALHO), dados, [_linha("NOVO")]))
+    assert plano["Editais!A6"] == "NOVO"
+
+
+def test_plano_valor_numerico_compara_com_texto_da_planilha():
+    linha_atual = [f"{c}:x" for c in CABECALHO]
+    linha_atual[0], linha_atual[11] = "ID1", "2082"
+    nova = _linha("ID1")
+    nova["Valor ref."] = 2082.0
+    assert "Editais!L3" not in _alvos(plano_escrita(list(CABECALHO), [linha_atual], [nova]))
