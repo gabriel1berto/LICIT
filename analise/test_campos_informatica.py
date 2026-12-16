@@ -110,3 +110,57 @@ def test_gravar_campos_edital_so_colunas_conhecidas():
     sql, params = cur.sql[0]
     assert "UPDATE informatica.editais SET" in sql and "enriquecido_em = now()" in sql
     assert params[-1] == "X-1"
+
+
+# ---- gravar_itens em lote (1 ida ao banco por edital) ----
+
+import coletor_informatica
+
+
+def _captura(monkeypatch):
+    chamadas = []
+
+    def fake(cur, sql, argslist, template=None, page_size=100, fetch=False):
+        chamadas.append((sql, list(argslist), page_size))
+
+    monkeypatch.setattr(coletor_informatica, "execute_values", fake)
+    return chamadas
+
+
+def _item(n, desc="x"):
+    return {"numeroItem": n, "descricao": desc, "quantidade": 2, "unidadeMedida": "UN",
+            "valorUnitarioEstimado": 10.0, "valorTotal": 20.0,
+            "materialOuServicoNome": "Material", "tipoBeneficioNome": "Sem benefício",
+            "orcamentoSigiloso": False}
+
+
+def test_gravar_itens_uma_chamada_em_lote(monkeypatch):
+    chamadas = _captura(monkeypatch)
+    coletor_informatica.gravar_itens(object(), "NCP1", [_item(1), _item(2), _item(3)])
+    assert len(chamadas) == 1
+    sql, linhas, page_size = chamadas[0]
+    assert len(linhas) == 3
+    assert all(len(t) == 15 for t in linhas)
+    assert linhas[0][0] == "NCP1" and linhas[0][1] == 1
+    assert "ON CONFLICT (numero_controle_pncp, numero_item) DO UPDATE" in sql
+    assert page_size >= 1000
+
+
+def test_gravar_itens_duplicado_fica_com_ultimo(monkeypatch):
+    chamadas = _captura(monkeypatch)
+    coletor_informatica.gravar_itens(object(), "NCP1", [_item(1, "primeiro"), _item(1, "ultimo")])
+    linhas = chamadas[0][1]
+    assert len(linhas) == 1
+    assert linhas[0][2] == "ultimo"
+
+
+def test_gravar_itens_pula_numero_nulo(monkeypatch):
+    chamadas = _captura(monkeypatch)
+    coletor_informatica.gravar_itens(object(), "NCP1", [_item(None), _item(2)])
+    assert [t[1] for t in chamadas[0][1]] == [2]
+
+
+def test_gravar_itens_vazio_nao_chama(monkeypatch):
+    chamadas = _captura(monkeypatch)
+    coletor_informatica.gravar_itens(object(), "NCP1", [])
+    assert chamadas == []

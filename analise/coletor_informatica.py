@@ -44,6 +44,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import psycopg2
+from psycopg2.extras import execute_values
 from curl_cffi import requests
 from dotenv import load_dotenv
 
@@ -235,23 +236,35 @@ def coletar_itens(con, cur, max_editais: int | None, ufs: list[str] | None = Non
 
 
 def gravar_itens(cur, ncp: str, itens: list[dict]) -> None:
+    """Upsert de todos os itens do edital em UMA ida ao banco (execute_values).
+
+    Dedup por numeroItem (fica o último): o ON CONFLICT DO UPDATE falha se duas
+    linhas do mesmo comando têm a mesma chave. numeroItem nulo é pulado (PK)."""
+    por_numero = {}
     for x in itens:
+        if x.get("numeroItem") is not None:
+            por_numero[x["numeroItem"]] = x
+    if not por_numero:
+        return
+    linhas = []
+    for x in por_numero.values():
         f = campos_item(x)
-        cur.execute("""
-            INSERT INTO informatica.itens (
-                numero_controle_pncp, numero_item, descricao, quantidade, unidade_medida,
-                valor_unitario_estimado, valor_total, material_ou_servico, beneficio_nome,
-                orcamento_sigiloso, ncm, catmat, categoria, criterio, tem_resultado
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (numero_controle_pncp, numero_item) DO UPDATE SET
-                ncm = EXCLUDED.ncm, catmat = EXCLUDED.catmat, categoria = EXCLUDED.categoria,
-                criterio = EXCLUDED.criterio, tem_resultado = EXCLUDED.tem_resultado
-        """, (
+        linhas.append((
             ncp, x.get("numeroItem"), x.get("descricao"), x.get("quantidade"),
             x.get("unidadeMedida"), x.get("valorUnitarioEstimado"), x.get("valorTotal"),
             x.get("materialOuServicoNome"), x.get("tipoBeneficioNome"), x.get("orcamentoSigiloso"),
             f["ncm"], f["catmat"], f["categoria"], f["criterio"], f["tem_resultado"],
         ))
+    execute_values(cur, """
+        INSERT INTO informatica.itens (
+            numero_controle_pncp, numero_item, descricao, quantidade, unidade_medida,
+            valor_unitario_estimado, valor_total, material_ou_servico, beneficio_nome,
+            orcamento_sigiloso, ncm, catmat, categoria, criterio, tem_resultado
+        ) VALUES %s
+        ON CONFLICT (numero_controle_pncp, numero_item) DO UPDATE SET
+            ncm = EXCLUDED.ncm, catmat = EXCLUDED.catmat, categoria = EXCLUDED.categoria,
+            criterio = EXCLUDED.criterio, tem_resultado = EXCLUDED.tem_resultado
+    """, linhas, page_size=1000)
 
 
 # ---- Etapa 4: enriquecer (campos do Coletor que a busca por termo não traz) ----
