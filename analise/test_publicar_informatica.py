@@ -248,3 +248,10 @@ def test_separar_por_entrada_omite_grupo_vazio():
     assert separar_por_entrada([{"range": "A1", "values": [["x"]], "entrada": "RAW"}]) == {
         "RAW": [{"range": "A1", "values": [["x"]]}]}
     assert separar_por_entrada([]) == {}
+
+
+def test_ultima_linha_do_plano():
+    from publicar_informatica import ultima_linha_do_plano
+    assert ultima_linha_do_plano([]) == 0
+    assert ultima_linha_do_plano([{"range": "Editais!B3"}, {"range": "Editais!AB1234"},
+                                  {"range": "Editais!C999"}]) == 1234

@@ -291,28 +291,51 @@ def separar_por_entrada(plano: list[dict]) -> dict[str, list[dict]]:
     return grupos
 
 
-def publicar(simular: bool = False) -> dict:
+def ultima_linha_do_plano(plano: list[dict]) -> int:
+    """Maior número de linha citado nos ranges do plano ("Editais!B1234" -> 1234); 0 se vazio."""
+    return max((int(re.search(r"(\d+)$", e["range"]).group(1)) for e in plano), default=0)
+
+
+def _carregar(ids: list[str]) -> list[dict]:
     import os
 
     import psycopg2
+    con = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        return carregar_recorte(con.cursor(), ids)
+    finally:
+        con.close()
+
+
+def publicar(simular: bool = False) -> dict:
+    import gspread
     sh = abrir_planilha()
-    ws = garantir_aba(sh)
+    if simular:
+        # Somente leitura: não cria a aba nem formata nada.
+        try:
+            ws = sh.worksheet(ABA)
+        except gspread.WorksheetNotFound:
+            n = len(_carregar([]))
+            print(f"publicar (simulação): aba {ABA} não existe — seria criada; "
+                  f"{n} editais no recorte entrariam", flush=True)
+            return {"novos": n, "celulas": 0}
+    else:
+        ws = garantir_aba(sh)
     todas = ws.get_all_values(value_render_option="FORMULA")
     cabecalho = todas[LINHA_CABECALHO - 1] if len(todas) >= LINHA_CABECALHO else []
     dados = todas[LINHA_CABECALHO:]
     i_id = cabecalho.index("ID") if "ID" in cabecalho else None
-    ids = [r[i_id] for r in dados if i_id is not None and i_id < len(r) and r[i_id]]
+    ids = [r[i_id].strip() for r in dados if i_id is not None and i_id < len(r) and r[i_id].strip()]
 
-    con = psycopg2.connect(os.environ["DATABASE_URL"])
-    try:
-        linhas = carregar_recorte(con.cursor(), ids)
-    finally:
-        con.close()
+    linhas = _carregar(ids)
 
     plano = plano_escrita(cabecalho, dados, linhas)
     novos = len({l["ID"] for l in linhas} - set(ids))
     print(f"publicar: {len(linhas)} editais no recorte, {novos} novos, {len(plano)} células a escrever", flush=True)
     if plano and not simular:
+        ultima = ultima_linha_do_plano(plano)
+        if ultima > ws.row_count:
+            ws.add_rows(ultima - ws.row_count + 100)
         for modo, data in separar_por_entrada(plano).items():
             ws.spreadsheet.values_batch_update({"valueInputOption": modo, "data": data})
     return {"novos": novos, "celulas": len(plano)}
