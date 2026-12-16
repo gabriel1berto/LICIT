@@ -201,3 +201,10 @@ def test_deve_parar_prazo():
 ])
 def test_me_epp_resumo_valores_reais(beneficios, esperado):
     assert me_epp_resumo(beneficios) == esperado
+
+
+def test_gravar_itens_on_conflict_atualiza_descricao(monkeypatch):
+    # retificação: descricao e categoria precisam andar juntas
+    chamadas = _captura(monkeypatch)
+    coletor_informatica.gravar_itens(object(), "NCP1", [_item(1)])
+    assert "descricao = EXCLUDED.descricao" in chamadas[0][0]

@@ -262,7 +262,7 @@ def gravar_itens(cur, ncp: str, itens: list[dict]) -> None:
             orcamento_sigiloso, ncm, catmat, categoria, criterio, tem_resultado
         ) VALUES %s
         ON CONFLICT (numero_controle_pncp, numero_item) DO UPDATE SET
-            ncm = EXCLUDED.ncm, catmat = EXCLUDED.catmat, categoria = EXCLUDED.categoria,
+            descricao = EXCLUDED.descricao, ncm = EXCLUDED.ncm, catmat = EXCLUDED.catmat, categoria = EXCLUDED.categoria,
             criterio = EXCLUDED.criterio, tem_resultado = EXCLUDED.tem_resultado
     """, linhas, page_size=1000)
 
