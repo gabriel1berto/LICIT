@@ -671,6 +671,22 @@ Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (adit
   ("Subcontratação" não conta).
 - `uasg` só é gravada quando o portal é Compras.gov.br (fora dele o PNCP devolve `codigoUnidade` = "1", achado 16/dez/2026).
 
+## Publicar — aba Editais (`publicar_informatica.py`, 16/dez/2026)
+
+Escreve o recorte do Coletor na aba **Editais** da planilha de cotação de informática (id no secret
+`PLANILHA_COLETOR_ID`). Roda depois do enriquecer (`informatica_coletor.yml`) e da varredura
+(`informatica_varredura.yml`). Credencial: conta de serviço `licit-publicar` (projeto mindful-hall),
+JSON no secret `GOOGLE_SA_JSON`; local, `GOOGLE_SA_FILE=<caminho do .json>`. A planilha precisa estar
+compartilhada com o e-mail da conta (Editor).
+- Linha 1 = regras, linha 2 = cabeçalho, dados da 3. Linha achada pelo **ID**, coluna pelo **nome do
+  cabeçalho** (pode reordenar/mover colunas e ordenar linhas). Só as 16 colunas do robô são escritas, e só
+  quando o valor mudou; **Decisão** e **Obs** nunca. Edital novo entra depois da última linha; nada é apagado.
+- Aba sem coluna do robô ou com ID repetido → para sem escrever (`CabecalhoInvalido`).
+- `python publicar_informatica.py --simular` mostra o plano sem escrever.
+- Escrita em 2 lotes: `Edital` (fórmula HYPERLINK com `;`, exige planilha em locale pt_BR) vai USER_ENTERED; as outras colunas vão RAW (CNPJ/UASG/Encerra ficam texto — sem perder zero à esquerda nem virar data).
+- `--simular` só lê: se a aba não existe, avisa quantos editais entrariam; nada é criado nem escrito.
+- A grade cresce sozinha (`add_rows`) quando o plano passa da última linha.
+
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)
 
 | Script | O que faz |

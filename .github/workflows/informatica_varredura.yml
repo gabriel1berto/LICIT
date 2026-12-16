@@ -38,3 +38,11 @@ jobs:
         working-directory: analise
         # commit por edital: o que não couber no teto entra na próxima rodada
         run: python coletor_informatica.py --varredura --dias 15 --max-varredura ${{ github.event.inputs.max_varredura || '4000' }}
+
+      - name: Publicar na aba Editais (planilha de cotação)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
+          PLANILHA_COLETOR_ID: ${{ secrets.PLANILHA_COLETOR_ID }}
+        working-directory: analise
+        run: python publicar_informatica.py

@@ -25,7 +25,7 @@ PNCP ──(busca por termo 1x/dia + varredura 2x/dia, já existem)──▶ Pos
                                                      job PUBLICAR (filtro da linha 1)
                                                                       │
                                                                       ▼
-                                                   Planilha "Coletor Informática" — aba Editais
+                                                   Aba nova Editais na planilha de cotação de informática
                                                                       │  usuário marca "Ler TR"
                                                                       ▼
                               Leitura do TR: Claude Code neste PC (agendado) → JSON → validador → banco
@@ -79,7 +79,7 @@ iluminação). NCM/CATMAT entram como sinal adicional.
 
 ## 4. Planilha
 
-Planilha nova "Coletor Informática". Abas do robô protegidas (aviso ao editar, não bloqueio).
+Aba nova `Editais` na planilha de cotação de informática existente (decisão do usuário 16/12/2026). Abas do robô protegidas (aviso ao editar, não bloqueio).
 
 ### 4.1 Aba `Editais`
 
@@ -128,7 +128,7 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 | Etapa | Onde | Quando | Faz |
 |---|---|---|---|
 | Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API; o enriquecer (campos do edital, NCM/CATMAT) roda só no recorte da planilha |
-| Publicar | GitHub Actions (novo) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
+| Publicar | GitHub Actions, conta de serviço `licit-publicar` (secret `GOOGLE_SA_JSON`) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
 | Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
 
 ### 5.1 Leitura do TR — regras duras

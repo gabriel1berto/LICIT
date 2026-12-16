@@ -35,3 +35,11 @@ jobs:
         working-directory: analise
         # recorte da planilha; teto de 400 editais e 45 min por rodada, o que sobrar entra na próxima (commit por edital)
         run: python coletor_informatica.py --enriquecer --max-enriquecer 400 --prazo-min 45
+
+      - name: Publicar na aba Editais (planilha de cotação)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
+          PLANILHA_COLETOR_ID: ${{ secrets.PLANILHA_COLETOR_ID }}
+        working-directory: analise
+        run: python publicar_informatica.py
