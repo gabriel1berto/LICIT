@@ -60,6 +60,18 @@ def test_campos_edital_api_consulta():
     }
 
 
+def test_campos_edital_uasg_so_no_compras_gov():
+    c = {
+        "orgaoEntidade": {"cnpj": "46634101000138", "esferaId": "M"},
+        "unidadeOrgao": {"codigoUnidade": "1", "ufSigla": "SP", "codigoIbge": "3550308"},
+        "modoDisputaNome": "Aberto", "srp": False, "usuarioNome": "BLL Compras",
+        "linkSistemaOrigem": "https://bllcompras.com/Process/ProcessView?param1=1",
+    }
+    r = campos_edital(c, CAPAG_MUN, CAPAG_UF)
+    assert r["uasg"] is None
+    assert r["portal"] == "BLL"
+
+
 def test_campos_item_api_itens():
     x = {"descricao": "HEADSET USB COM MICROFONE", "ncmNbsCodigo": "85183000",
          "catalogoCodigoItem": "461395", "criterioJulgamentoNome": "Menor preço", "temResultado": False}

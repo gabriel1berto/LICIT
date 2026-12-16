@@ -73,11 +73,15 @@ def me_epp_resumo(beneficios: list) -> str | None:
 def campos_edital(c: dict, capag_mun: dict, capag_uf: dict) -> dict:
     o, u = c.get("orgaoEntidade") or {}, c.get("unidadeOrgao") or {}
     esfera = o.get("esferaId")
+    portal = portal_de(c.get("linkSistemaOrigem"), c.get("usuarioNome"))
+    # codigoUnidade só é UASG de verdade quando o pregão roda no Compras.gov.br.
+    # Em outros portais (BLL, Abase...) a API manda "1" (achado 16/dez/2026, smoke test).
+    uasg = u.get("codigoUnidade") if portal == "Compras.gov.br" else None
     return {
-        "uasg": u.get("codigoUnidade"),
+        "uasg": uasg,
         "esfera": esfera,
         "capag": capag_de(esfera, u.get("ufSigla"), u.get("codigoIbge"), capag_mun, capag_uf),
-        "portal": portal_de(c.get("linkSistemaOrigem"), c.get("usuarioNome")),
+        "portal": portal,
         "modo_disputa": c.get("modoDisputaNome"),
         "srp": c.get("srp"),
     }
