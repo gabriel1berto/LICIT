@@ -70,3 +70,34 @@ ALTER TABLE informatica.editais ENABLE ROW LEVEL SECURITY;
 ALTER TABLE informatica.itens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE informatica.vocabulario_termos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE informatica.varredura_vistos ENABLE ROW LEVEL SECURITY;
+
+-- Coletor (spec docs/specs/2026-12-16-coletor-informatica-design.md §3, 16/dez/2026).
+-- Aditivo: só ADD COLUMN IF NOT EXISTS, nada é apagado/renomeado.
+ALTER TABLE informatica.editais
+    ADD COLUMN IF NOT EXISTS uasg              text,
+    ADD COLUMN IF NOT EXISTS esfera            text,      -- F/E/M/D (orgaoEntidade.esferaId)
+    ADD COLUMN IF NOT EXISTS capag             text,      -- 'Federal' | 'Estado A' | 'Mun B' | 'Mun n.d.'
+    ADD COLUMN IF NOT EXISTS portal            text,
+    ADD COLUMN IF NOT EXISTS modo_disputa      text,
+    ADD COLUMN IF NOT EXISTS me_epp_resumo     text,      -- todos/alguns/nenhum
+    ADD COLUMN IF NOT EXISTS habilitacao_flags text[],    -- parte 3 (leitura do TR)
+    ADD COLUMN IF NOT EXISTS entrega           text,      -- parte 3
+    ADD COLUMN IF NOT EXISTS pagamento         text,      -- parte 3
+    ADD COLUMN IF NOT EXISTS modelo_proposta   boolean,   -- parte 3
+    ADD COLUMN IF NOT EXISTS tr_status         text NOT NULL DEFAULT 'pendente',
+    ADD COLUMN IF NOT EXISTS tr_lido_em        timestamptz,
+    ADD COLUMN IF NOT EXISTS enriquecido_em    timestamptz;
+
+ALTER TABLE informatica.itens
+    ADD COLUMN IF NOT EXISTS ncm           text,
+    ADD COLUMN IF NOT EXISTS catmat        text,
+    ADD COLUMN IF NOT EXISTS categoria     text,         -- uma das 8 categorias-foco ou NULL
+    ADD COLUMN IF NOT EXISTS criterio      text,         -- Menor preço / Maior desconto
+    ADD COLUMN IF NOT EXISTS julgamento    text,         -- item/lote/global; NULL = não verificado (parte 3)
+    ADD COLUMN IF NOT EXISTS numero_lote   text,         -- parte 3
+    ADD COLUMN IF NOT EXISTS spec_tr       text,         -- parte 3
+    ADD COLUMN IF NOT EXISTS spec_fonte    text,         -- parte 3
+    ADD COLUMN IF NOT EXISTS tem_resultado boolean;
+
+CREATE INDEX IF NOT EXISTS itens_categoria_idx ON informatica.itens (categoria) WHERE categoria IS NOT NULL;
+CREATE INDEX IF NOT EXISTS editais_enriquecer_idx ON informatica.editais (data_fim_vigencia) WHERE enriquecido_em IS NULL;
