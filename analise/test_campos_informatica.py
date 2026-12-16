@@ -192,3 +192,12 @@ def test_deve_parar_prazo():
     assert "prazo" in coletor_informatica._deve_parar(0, 0, 45 * 60, 45)
     assert coletor_informatica._deve_parar(0, 0, 99999, None) is None
 
+
+
+@pytest.mark.parametrize("beneficios,esperado", [
+    (["Cota reservada para ME/EPP", "Cota reservada para ME/EPP"], "todos"),
+    (["Participação exclusiva para ME/EPP", "Sem benefício"], "alguns"),
+    (["Subcontratação para ME/EPP", "Não se aplica"], "nenhum"),
+])
+def test_me_epp_resumo_valores_reais(beneficios, esperado):
+    assert me_epp_resumo(beneficios) == esperado

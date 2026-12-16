@@ -26,7 +26,8 @@ _PORTAIS = [
 ]
 
 _CAPAG_SEM_DADO = {None, "", "#N/A", "n.d.", "n.e.", "nan"}
-_EXCLUSIVO = "exclusiva"
+# beneficioNome reais: exclusiva e cota reservada contam; "Subcontratação" não (não reserva o item)
+_RESERVA_ME_EPP = ("exclusiva", "cota reservada")
 
 
 def portal_de(link: str | None, usuario_nome: str | None) -> str:
@@ -62,7 +63,7 @@ def capag_de(esfera, uf, codigo_ibge, capag_mun: dict, capag_uf: dict) -> str | 
 def me_epp_resumo(beneficios: list) -> str | None:
     if not beneficios:
         return None
-    excl = [_EXCLUSIVO in (b or "").lower() for b in beneficios]
+    excl = [any(t in (b or "").lower() for t in _RESERVA_ME_EPP) for b in beneficios]
     if all(excl):
         return "todos"
     if any(excl):
