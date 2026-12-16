@@ -171,6 +171,42 @@ def classificar_item(descricao: str | None) -> tuple[str | None, str | None]:
     return cat, cobertura_get(cat, descricao)
 
 
+# ---- Categorias-foco do Coletor (spec 16/dez/2026) ----
+# As 8 linhas em que a B2G cota (decisão do usuário 07 e 10/dez/2026). Mapa por cima de
+# categoria_item(): o radar do dashboard segue usando as categorias largas.
+CATEGORIAS_FOCO = ("SSD", "RAM", "Teclado/Mouse", "Headset", "Webcam", "Nobreak", "Monitor", "Pen drive")
+
+_RE_PEN = re.compile(r"\bpen.?drive|\bmemoria portatil", _F)
+_RE_RAM = re.compile(r"\bmemoria ram|\bmemoria (ddr|do tipo ddr)|\bmemoria\b[^.;:]{0,25}\bddr\d|\bmodulo de memoria", _F)
+_RE_DISCO = re.compile(r"\bssd\b|\bhd externo|\bhd portatil|\bdisco rigido|\bdisco externo|\bunidade (de )?disco", _F)
+_RE_ESTAB_NOBREAK = re.compile(r"\bbateria|\bautonomia|\bno.?break", _F)
+_MAPA_FOCO = {"Teclado/Mouse": "Teclado/Mouse", "Headset/Fone": "Headset", "Webcam": "Webcam",
+              "Nobreak": "Nobreak", "Monitor": "Monitor"}
+
+
+def categoria_foco(descricao: str | None) -> str | None:
+    """Uma das CATEGORIAS_FOCO, ou None (fora do foco / não é informática)."""
+    cat = categoria_item(descricao)
+    if cat is None:
+        return None
+    if cat in _MAPA_FOCO:
+        return _MAPA_FOCO[cat]
+    texto = _norm(descricao)
+    inicio = texto[:JANELA_INICIO]
+    if cat == "Estabilizador":
+        # "estabilizador tipo nobreak" conta (spec); estabilizador comum não
+        return "Nobreak" if _RE_ESTAB_NOBREAK.search(texto) else None
+    if cat == "Armazenamento":
+        if _RE_PEN.search(inicio):
+            return "Pen drive"
+        if _RE_RAM.search(inicio):
+            return "RAM"
+        if _RE_DISCO.search(inicio):
+            return "SSD"
+        return None  # cartão de memória / micro SD: fora do foco
+    return None
+
+
 def selo_get(coberturas: list[str]) -> str:
     """Selo do edital a partir da cobertura dos itens de informática dele."""
     cob = [c for c in coberturas if c]

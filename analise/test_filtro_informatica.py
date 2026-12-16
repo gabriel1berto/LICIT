@@ -118,3 +118,43 @@ def test_valor_unitario_absurdo_nao_conta():
     assert item_valido_valor(871274.25) is False
     assert item_valido_valor(4500.0) is True
     assert item_valido_valor(None) is True
+
+
+from filtro_informatica import CATEGORIAS_FOCO, categoria_foco
+
+CASOS_FOCO = [
+    ("SSD 480GB SATA III", "SSD"),
+    ("HD externo 1TB USB 3.0", "SSD"),
+    ("Disco rígido 2TB SATA", "SSD"),
+    ("Memória 8 GB DDR4 3200 MHz", "RAM"),
+    ("Módulo de memória 16GB DDR5 SO-DIMM", "RAM"),
+    ("Memória RAM 8GB", "RAM"),
+    ("PEN DRIVE 32GB USB 3.0", "Pen drive"),
+    ("Memória Portátil Microcomputador capacidade memória: 128, interface: usb", "Pen drive"),
+    ("Cartão de memória micro SD 64GB", None),
+    ("KIT TECLADO E MOUSE SEM FIO", "Teclado/Mouse"),
+    ("HEADSET USB COM MICROFONE", "Headset"),
+    ("Fone Ouvido tipo: headset, comprimento fio: mínimo 1,5", "Headset"),
+    ("WEBCAM FULL HD 1080P COM MICROFONE", "Webcam"),
+    ("NOBREAK 1500VA BIVOLT COM 6 TOMADAS", "Nobreak"),
+    ("Fonte Alimentação Ininterrupta características adicionais: mín 4 tomadas", "Nobreak"),
+    ("ESTABILIZADOR 300VA", None),
+    ("Estabilizador com bateria interna, autonomia 15 min", "Nobreak"),
+    ('MONITOR LED 23,8" FULL HD', "Monitor"),
+    ("NOTEBOOK 15,6 CORE I5", None),
+    ("PROJETOR MULTIMÍDIA 3500 LUMENS", None),
+    ("Impressora multifuncional laser", None),
+    ("CAIXA DE SOM PARA COMPUTADOR USB", None),
+    ("Arroz tipo 1", None),
+    (None, None),
+]
+
+
+@pytest.mark.parametrize("descricao,esperado", CASOS_FOCO)
+def test_categoria_foco(descricao, esperado):
+    assert categoria_foco(descricao) == esperado
+
+
+def test_categorias_foco_sao_as_8_do_spec():
+    assert CATEGORIAS_FOCO == ("SSD", "RAM", "Teclado/Mouse", "Headset", "Webcam",
+                               "Nobreak", "Monitor", "Pen drive")
