@@ -171,3 +171,46 @@ def test_plano_valor_numerico_compara_com_texto_da_planilha():
     nova = _linha("ID1")
     nova["Valor ref."] = 2082.0
     assert "Editais!L3" not in _alvos(plano_escrita(list(CABECALHO), [linha_atual], [nova]))
+
+
+def test_plano_edital_usa_user_entered_e_resto_raw():
+    plano = plano_escrita(list(CABECALHO), [], [_linha("N")])
+    entradas = {p["range"]: p["entrada"] for p in plano}
+    assert entradas["Editais!B3"] == "USER_ENTERED"
+    assert entradas["Editais!C3"] == "RAW"
+    assert entradas["Editais!E3"] == "RAW"
+    assert entradas["Editais!L3"] == "RAW"
+
+
+def test_plano_cnpj_texto_ja_gravado_nao_regrava():
+    linha_atual = [f"{c}:x" for c in CABECALHO]
+    linha_atual[0], linha_atual[2] = "ID1", "01377215000199"
+    nova = _linha("ID1")
+    nova["CNPJ"] = "01377215000199"
+    assert "Editais!C3" not in _alvos(plano_escrita(list(CABECALHO), [linha_atual], [nova]))
+
+
+def test_plano_id_novo_repetido_na_lista_vale_a_ultima():
+    plano = _alvos(plano_escrita(list(CABECALHO), [], [_linha("N", "a"), _linha("N", "b")]))
+    assert plano["Editais!B3"] == "Edital:b"
+    assert not any(r.startswith("Editais!") and r.endswith("4") for r in plano)
+
+
+def test_plano_coluna_do_robo_repetida_no_cabecalho_falha():
+    cab = list(CABECALHO) + ["Portal"]
+    with pytest.raises(CabecalhoInvalido):
+        plano_escrita(cab, [], [_linha("N")])
+
+
+def test_plano_coluna_de_usuario_repetida_no_cabecalho_passa():
+    cab = list(CABECALHO) + ["Obs"]
+    plano = _alvos(plano_escrita(cab, [], [_linha("N")]))
+    assert plano["Editais!B3"] == "Edital:x"
+
+
+def test_plano_linha_curta_e_cabecalho_com_celulas_vazias_no_fim():
+    cab = list(CABECALHO) + ["", ""]
+    dados = [["ID1", "Edital:x"]]          # Sheets corta as células vazias do fim da linha
+    plano = _alvos(plano_escrita(cab, dados, [_linha("ID1")]))
+    assert plano["Editais!C3"] == "CNPJ:x"
+    assert "Editais!A3" not in plano

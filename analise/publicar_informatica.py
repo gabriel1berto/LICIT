@@ -116,7 +116,7 @@ def linha_edital(e: dict, itens: list[dict]) -> dict:
 # ---- Plano de escrita (puro) ----
 
 class CabecalhoInvalido(Exception):
-    """Aba fora do padrão: falta coluna do robô ou ID repetido — não escreve nada."""
+    """Aba fora do padrão: falta ou repete coluna do robô, ou ID repetido — não escreve nada."""
 
 
 def _letra(idx0: int) -> str:
@@ -137,11 +137,19 @@ def _igual(atual: str, novo) -> bool:
 
 
 def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dict]) -> list[dict]:
-    """Células a escrever. Linha pelo ID, coluna pelo cabeçalho, só colunas do robô, só o que mudou."""
-    pos = {nome.strip(): i for i, nome in enumerate(cabecalho) if nome and nome.strip()}
-    faltando = [c for c in COLS_ROBO if c not in pos]
+    """Células a escrever. Linha pelo ID, coluna pelo cabeçalho, só colunas do robô, só o que mudou.
+
+    Cada entrada traz "entrada": USER_ENTERED só para a coluna Edital (fórmula HYPERLINK);
+    todas as outras são RAW, pra Sheets não converter CNPJ/datas.
+    """
+    nomes = [nome.strip() for nome in cabecalho if nome and nome.strip()]
+    faltando = [c for c in COLS_ROBO if c not in nomes]
     if faltando:
         raise CabecalhoInvalido(f"aba {ABA} sem coluna(s) do robô: {faltando}")
+    repetidos = [c for c in COLS_ROBO if nomes.count(c) > 1]
+    if repetidos:
+        raise CabecalhoInvalido(f"aba {ABA} com coluna(s) do robô repetida(s): {repetidos}")
+    pos = {nome.strip(): i for i, nome in enumerate(cabecalho) if nome and nome.strip()}
     i_id = pos["ID"]
     linha_do_id: dict[str, int] = {}
     ultima_ocupada = LINHA_CABECALHO
@@ -155,8 +163,11 @@ def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dic
                 raise CabecalhoInvalido(f"ID repetido na aba {ABA}: {id_} (linhas {linha_do_id[id_]} e {n})")
             linha_do_id[id_] = n
 
+    # Mesmo ID duas vezes na lista do robô: vale a última ocorrência.
+    unicas = list({l["ID"]: l for l in linhas}.values())
+
     plano, proxima = [], ultima_ocupada + 1
-    for l in linhas:
+    for l in unicas:
         n = linha_do_id.get(l["ID"])
         atual = dados[n - PRIMEIRA_LINHA_DADOS] if n else []
         if not n:
@@ -166,5 +177,10 @@ def plano_escrita(cabecalho: list[str], dados: list[list[str]], linhas: list[dic
             velho = atual[j] if j < len(atual) else ""
             if atual and _igual(velho, l[col]):
                 continue
-            plano.append({"range": f"{ABA}!{_letra(j)}{n}", "values": [[l[col]]]})
+            # Sobrescrever célula de coluna do robô editada pelo usuário (mesmo com "") é intencional: essas colunas são do robô.
+            plano.append({
+                "range": f"{ABA}!{_letra(j)}{n}",
+                "values": [[l[col]]],
+                "entrada": "USER_ENTERED" if col == "Edital" else "RAW",
+            })
     return plano
