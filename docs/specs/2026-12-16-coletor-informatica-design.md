@@ -128,7 +128,7 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 | Etapa | Onde | Quando | Faz |
 |---|---|---|---|
 | Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API; o enriquecer (campos do edital, NCM/CATMAT) roda só no recorte da planilha |
-| Publicar | GitHub Actions, conta de serviço `licit-publicar` (secret `GOOGLE_SA_JSON`) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
+| Publicar | GitHub Actions, conta de serviço `licitar-publicar` (secret `GOOGLE_SA_JSON`) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
 | Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
 
 ### 5.1 Leitura do TR — regras duras

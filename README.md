@@ -676,7 +676,7 @@ Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (adit
 
 Escreve o recorte do Coletor na aba **Editais** da planilha de cotação de informática (id no secret
 `PLANILHA_COLETOR_ID`). Roda depois do enriquecer (`informatica_itens.yml`, a cada 3h) e da varredura
-(`informatica_varredura.yml`). Credencial: conta de serviço `licit-publicar` (projeto mindful-hall),
+(`informatica_varredura.yml`). Credencial: conta de serviço `licitar-publicar` (projeto mindful-hall),
 JSON no secret `GOOGLE_SA_JSON`; local, `GOOGLE_SA_FILE=<caminho do .json>`. A planilha precisa estar
 compartilhada com o e-mail da conta (Editor).
 - Linha 1 = regras, linha 2 = cabeçalho, dados da 3. Linha achada pelo **ID**, coluna pelo **nome do

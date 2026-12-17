@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Planilha: id `<PLANILHA_COLETOR_ID>` (decisão do usuário 16/12/2026: aba nova `Editais` na planilha existente, não planilha nova). Id vem do env `PLANILHA_COLETOR_ID` (GitHub Secret; repo é público).
-- Credencial: conta de serviço `licit-publicar` (projeto `mindful-hall-501916-s4`), JSON no env `GOOGLE_SA_JSON` (Actions) ou arquivo em `GOOGLE_SA_FILE` (local, `C:\Users\ghumb\code\licit\sa-publicar.json`, gitignorado). Nunca imprimir a chave.
+- Credencial: conta de serviço `licitar-publicar` (projeto `mindful-hall-501916-s4`), JSON no env `GOOGLE_SA_JSON` (Actions) ou arquivo em `GOOGLE_SA_FILE` (local, `C:\Users\ghumb\code\licit\sa-publicar.json`, gitignorado). Nunca imprimir a chave.
 - Linha 1 (texto exato): `REGRAS DA LISTA: PNCP, proposta aberta · Dispensa + Pregão eletrônico · Só não-SRP · Item de: SSD, RAM, Teclado/Mouse, Headset, Webcam, Nobreak, Monitor, Pen drive · Portal e CAPAG só informam`
 - Cabeçalho (linha 2), nesta ordem, nomes exatos: `ID`, `Edital`, `CNPJ`, `UASG`, `Encerra`, `Modalidade`, `Modo de disputa`, `Portal`, `Esfera / CAPAG`, `ME/EPP`, `Itens de interesse`, `Valor ref.`, `Julgamento item/lote`, `Entrega · Pagamento`, `Habilitação`, `Tipo de precificação`, `Decisão`, `Obs`.
 - Colunas do robô = as 16 primeiras. `Decisão` (lista: `Ler TR`, `SIM`, `NÃO`) e `Obs` são do usuário: o robô **nunca** escreve nelas.
@@ -679,7 +679,7 @@ README Parte 4, depois da seção "Campos do Coletor", adicionar:
 
 Escreve o recorte do Coletor na aba **Editais** da planilha de cotação de informática (id no secret
 `PLANILHA_COLETOR_ID`). Roda depois do enriquecer (`informatica_coletor.yml`) e da varredura
-(`informatica_varredura.yml`). Credencial: conta de serviço `licit-publicar` (projeto mindful-hall),
+(`informatica_varredura.yml`). Credencial: conta de serviço `licitar-publicar` (projeto mindful-hall),
 JSON no secret `GOOGLE_SA_JSON`; local, `GOOGLE_SA_FILE=<caminho do .json>`. A planilha precisa estar
 compartilhada com o e-mail da conta (Editor).
 - Linha 1 = regras, linha 2 = cabeçalho, dados da 3. Linha achada pelo **ID**, coluna pelo **nome do
@@ -689,7 +689,7 @@ compartilhada com o e-mail da conta (Editor).
 - `python publicar_informatica.py --simular` mostra o plano sem escrever.
 ```
 
-Spec: em §2 (Arquitetura) e §4 trocar "Planilha nova \"Coletor Informática\"" por "Aba nova `Editais` na planilha de cotação de informática existente (decisão do usuário 16/12/2026)"; em §5 tabela, linha Publicar: "GitHub Actions, conta de serviço `licit-publicar` (secret `GOOGLE_SA_JSON`)".
+Spec: em §2 (Arquitetura) e §4 trocar "Planilha nova \"Coletor Informática\"" por "Aba nova `Editais` na planilha de cotação de informática existente (decisão do usuário 16/12/2026)"; em §5 tabela, linha Publicar: "GitHub Actions, conta de serviço `licitar-publicar` (secret `GOOGLE_SA_JSON`)".
 
 - [ ] **Step 3: Commit**
 
