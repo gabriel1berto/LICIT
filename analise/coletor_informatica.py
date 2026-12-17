@@ -24,13 +24,15 @@ Etapas:
      informatica.varredura_vistos pra não ser baixado de novo.
   4. (--enriquecer) Campos do Coletor (spec 16/dez/2026): UASG, esfera, CAPAG, portal, modo de disputa, ME/EPP; itens com NCM, CATMAT, critério e categoria-foco.
 
-Coleta diária: .github/workflows/informatica_coletor.yml (etapas 1-2 e 4) e
+Coleta diária: .github/workflows/informatica_coletor.yml (etapa 1, 2x/dia),
+informatica_itens.yml (etapas 2 e 4, a cada 3h, rodadas curtas) e
 informatica_varredura.yml (etapa 3).
 
 Uso:
     python coletor_informatica.py                  # busca + itens
     python coletor_informatica.py --termo Nobreak  # só 1 termo (teste)
     python coletor_informatica.py --so-itens        # pula a busca
+    python coletor_informatica.py --so-busca        # só a etapa 1, sem itens
     python coletor_informatica.py --max-itens 200   # teto de editais na etapa 2
     python coletor_informatica.py --so-itens --ufs CE,PE,BA  # prioriza UFs nos itens
     python coletor_informatica.py --varredura --dias 15 --max-varredura 3000  # só a etapa 3
@@ -450,6 +452,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--termo", help="rodar só 1 termo (teste)")
     ap.add_argument("--so-itens", action="store_true", help="pula a busca, só coleta itens pendentes")
+    ap.add_argument("--so-busca", action="store_true", help="só a busca por termo, sem a etapa de itens")
     ap.add_argument("--max-itens", type=int, help="teto de editais na etapa de itens")
     ap.add_argument("--ufs", help="só itens dessas UFs, ex: CE,PE,BA (prioriza uma região na carga)")
     ap.add_argument("--varredura", action="store_true",
@@ -479,6 +482,9 @@ def main():
         return
     if not args.so_itens:
         coletar_busca(con, cur, [args.termo] if args.termo else TERMOS)
+    if args.so_busca:
+        con.close()
+        return
     try:
         ufs = [u.strip().upper() for u in args.ufs.split(",")] if args.ufs else None
         coletar_itens(con, cur, args.max_itens, ufs)

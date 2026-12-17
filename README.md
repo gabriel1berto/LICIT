@@ -99,7 +99,7 @@ licit/
 │   ├── coletor_informatica.py  [Informática, 19/nov/2026] Busca 14 termos (nobreak, monitor, teclado, mouse,
 │   │                           headset, projetor, SSD, computador...) com `status=recebendo_proposta`
 │   │                           (abertos + futuros) e coleta os ITENS de cada edital. Schema `informatica`
-│   │                           (`schema_informatica.sql`). Diário via `.github/workflows/informatica_coletor.yml`.
+│   │                           (`schema_informatica.sql`). Busca via `informatica_coletor.yml`, itens via `informatica_itens.yml`.
 │   ├── filtro_informatica.py   Categoria do item + cobertura do catálogo GET (sim/talvez/não) + selo do
 │   │                           edital. A categoria ampla segue calculada na LEITURA (radar); a categoria-foco
 │   │                           (`categoria_foco()`, 8 classes) é gravada em `itens.categoria`.
@@ -158,7 +158,8 @@ licit/
 | `onco_coletor_editais.yml` | Onco | diário | Fase 1 onco — busca todos os termos do vocabulário (`analise_onco/coletor_onco.py`) |
 | `onco_coletor_detalhe.yml` | Onco | periódico | Fase 2 onco — processa fila pendente (`coletor_onco_detalhe.py`) |
 | `cotacao_master.yml` | Pneu | diário, 12h UTC / 9h BRT | Ver Anexo Pneu § Cotação Master |
-| `informatica_coletor.yml` | Informática | diário, 05:30 UTC (+ manual) | Busca abertos/futuros + itens pendentes + `--enriquecer` do recorte da planilha (teto 400 editais / 45 min por rodada) |
+| `informatica_coletor.yml` | Informática | 2x/dia, 05:30 e 11:30 UTC (+ manual) | Só a busca por termo (`--so-busca`, ~30 min, timeout 45) |
+| `informatica_itens.yml` | Informática | a cada 3h (+ manual) | Itens pendentes (teto 400 editais, ~20 min) + `--enriquecer` do recorte da planilha (teto 400 editais / 25 min). Separado da busca em 16/dez/2026: a rodada única passava de 2h e o runner caiu no meio |
 
 Fase 2 não descobre edital novo sozinha — só fase 1 faz isso (API não permite paginar por data). Rodar `coletor_pncp.py --reset` é a única forma de achar processo novo.
 
@@ -664,7 +665,7 @@ Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (adit
   Webcam, Nobreak, Monitor, Pen drive — `categoria_foco()` em `filtro_informatica.py`), `criterio`, `tem_resultado`; e da parte 3:
   `julgamento` (NULL = não verificado — a API não informa lote), `numero_lote`, `spec_tr`, `spec_fonte`.
 - Preenchimento: varredura grava direto; busca por termo é completada por `--enriquecer` (1 chamada à API de
-  consulta + itens por edital, diário no `informatica_coletor.yml`). O enriquecer cobre só o recorte da
+  consulta + itens por edital, a cada 3h no `informatica_itens.yml`). O enriquecer cobre só o recorte da
   planilha (aberto, não-SRP, Dispensa/Pregão Eletrônico, com item de categoria-foco), para por prazo
   (`--prazo-min`) ou após 20 editais seguidos sem resposta da API.
 - `me_epp_resumo` conta como reservado o item com `beneficio_nome` contendo "exclusiva" ou "cota reservada"
@@ -674,7 +675,7 @@ Spec: `docs/specs/2026-12-16-coletor-informatica-design.md`. Colunas novas (adit
 ## Publicar — aba Editais (`publicar_informatica.py`, 16/dez/2026)
 
 Escreve o recorte do Coletor na aba **Editais** da planilha de cotação de informática (id no secret
-`PLANILHA_COLETOR_ID`). Roda depois do enriquecer (`informatica_coletor.yml`) e da varredura
+`PLANILHA_COLETOR_ID`). Roda depois do enriquecer (`informatica_itens.yml`, a cada 3h) e da varredura
 (`informatica_varredura.yml`). Credencial: conta de serviço `licit-publicar` (projeto mindful-hall),
 JSON no secret `GOOGLE_SA_JSON`; local, `GOOGLE_SA_FILE=<caminho do .json>`. A planilha precisa estar
 compartilhada com o e-mail da conta (Editor).
