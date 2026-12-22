@@ -462,7 +462,8 @@ def cotar(con, sh, todas: list[list]) -> None:
         cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (ids,))
         cols = [d[0] for d in cur.description]
         editais = {e["numero_controle_pncp"]: e for e in (dict(zip(cols, x)) for x in cur.fetchall())}
-    catalogos = None
+    import gspread
+    catalogos = gc = None
     for id_ in ids:
         e = editais.get(id_)
         if not e or e.get("tr_status") != "lido":
@@ -475,7 +476,9 @@ def cotar(con, sh, todas: list[list]) -> None:
             itens = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
         try:
             catalogos = catalogos or C.carregar_catalogos()
-            C.inserir(sh, sh.client, e, itens, catalogos, log=log)
+            gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
+                        if os.environ.get("GOOGLE_SA_JSON") else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"]))
+            C.inserir(sh, gc, e, itens, catalogos, log=log)
         except Exception as ex:
             log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
 

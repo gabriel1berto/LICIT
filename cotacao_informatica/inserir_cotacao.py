@@ -249,21 +249,37 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
     return ini
 
 
+def ja_no_fornecedor(linhas: list[list], cnpj: str, specs: set[str]) -> set[str]:
+    """Especificações desse órgão que já estão na aba do fornecedor (chave = CNPJ + especificação)."""
+    h = linha_cabecalho(linhas)
+    i_cnpj, i_spec = _achar(linhas[h], "CNPJ"), _achar(linhas[h], "Especificação técnica")
+    if i_cnpj is None or i_spec is None:
+        return set()
+    return {str(r[i_spec]).strip() for r in linhas[h + 1:]
+            if len(r) > max(i_cnpj, i_spec) and str(r[i_cnpj]).strip() == cnpj and str(r[i_spec]).strip() in specs}
+
+
 def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[dict]], log=print) -> int:
-    """Insere o edital na Cotação e nas abas dos fornecedores. Devolve nº de itens inseridos."""
+    """Insere o edital na Cotação e nas abas dos fornecedores; cada destino confere sozinho o que já tem
+    (falha no meio se completa na rodada seguinte, sem duplicar). Devolve nº de linhas escritas."""
+    itens = [it for it in itens if it.get("spec_tr")]
+    if not itens:
+        log(f"cotar {edital['numero_controle_pncp']}: nenhum item com especificação do TR")
+        return 0
+    res = {it["numero_item"]: casar_item(it["spec_tr"], categoria_catalogo(it["categoria"]), catalogos)
+           for it in itens}
+    escritas, onde = 0, []
     ws = sh.worksheet(ABA_COTACAO)
     todas = ws.get_all_values()
     h = linha_cabecalho(todas)
-    link = link_pncp(edital)
-    ja = ja_na_cotacao(todas[h], todas[h + 1:], link)
-    novos = [it for it in itens if str(it["numero_item"]) not in ja and it.get("spec_tr")]
-    if not novos:
-        log(f"cotar {edital['numero_controle_pncp']}: nada novo (já na Cotação ou sem especificação)")
-        return 0
-    res = {it["numero_item"]: casar_item(it["spec_tr"], categoria_catalogo(it["categoria"]), catalogos)
-           for it in novos}
-    linha1 = anexar(ws, [linha_cotacao(edital, it, mais_barato(res[it["numero_item"]])) for it in novos],
-                    formulas=True)
+    ja = ja_na_cotacao(todas[h], todas[h + 1:], link_pncp(edital))
+    novos = [it for it in itens if str(it["numero_item"]) not in ja]
+    if novos:
+        linha1 = anexar(ws, [linha_cotacao(edital, it, mais_barato(res[it["numero_item"]])) for it in novos],
+                        formulas=True)
+        escritas += len(novos)
+        onde.append(f"Cotação {len(novos)} (linha {linha1})")
+    cnpj = _cnpj(edital["orgao_cnpj"])
     for nome, _, aba in FORNECEDORES:
         alvo = sh.worksheet(aba)
         if nome != "Hayamax":   # aba espelho por IMPORTRANGE: escreve na planilha do fornecedor
@@ -272,11 +288,16 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
                 log(f"cotar: aba '{aba}' sem IMPORTRANGE — {nome} pulado")
                 continue
             alvo = gc.open_by_key(dest[0]).worksheet(dest[1])
-        anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in novos])
-    log(f"cotar {edital['numero_controle_pncp']}: {len(novos)} item(ns) na Cotação (linha {linha1}) + "
-        f"{', '.join(n for n, _, _ in FORNECEDORES)}; mais barato: "
-        + ", ".join(f"it {it['numero_item']}: {mais_barato(res[it['numero_item']]) or '— sem preço'}" for it in novos))
-    return len(novos)
+        tem = ja_no_fornecedor(alvo.get_all_values(), cnpj, {it["spec_tr"].strip() for it in itens})
+        faltam = [it for it in itens if it["spec_tr"].strip() not in tem]
+        if faltam:
+            anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in faltam])
+            escritas += len(faltam)
+            onde.append(f"{nome} {len(faltam)}")
+    if escritas:
+        log(f"cotar {edital['numero_controle_pncp']}: " + ", ".join(onde) + "; mais barato: "
+            + ", ".join(f"it {it['numero_item']}: {mais_barato(res[it['numero_item']]) or '— sem preço'}" for it in itens))
+    return escritas
 
 
 def carregar_catalogos() -> dict[str, list[dict]]:

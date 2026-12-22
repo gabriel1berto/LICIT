@@ -79,3 +79,10 @@ def test_casar_item_fornecedor_sem_linha_e_sem_preco():
     assert res["B"]["status"] == "—"
     assert res["A"]["produto"] == "Headset USB Y" and res["A"]["preco"] is None
     assert "sem preço" in res["A"]["conferir"]
+
+
+def test_ja_no_fornecedor_por_cnpj_e_spec():
+    from inserir_cotacao import ja_no_fornecedor
+    linhas = [["DADOS"], ["Ref. edital", "CNPJ", "Produto", "Especificação técnica (descr)"],
+              ["x", "10.763.998/0001-30", "Mouse", "Mouse USB"], ["y", "99.999.999/0001-99", "Mouse", "Teclado"]]
+    assert ja_no_fornecedor(linhas, "10.763.998/0001-30", {"Mouse USB", "Teclado"}) == {"Mouse USB"}
