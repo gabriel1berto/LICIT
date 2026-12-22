@@ -33,8 +33,8 @@ LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
 TIMEOUT_S = 90 * 60
 
 
-# fornecedor -> opção de login sem janela com a senha do .env (Hayamax: site novo, scraper a refazer)
-AUTO_LOGIN = {"Mazer": "--login-auto"}
+# fornecedor -> opção de login sem janela com a senha do .env (Oderço e Concórdia logam dentro do próprio script)
+AUTO_LOGIN = {"Mazer": "--login-auto", "Hayamax": "--login-auto"}
 
 
 def _rodar(py: str, args: list[str]) -> tuple[int, str]:

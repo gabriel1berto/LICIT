@@ -64,7 +64,7 @@ def login():
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(PERFIL, headless=False, channel="chrome")
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
-        pg.goto(BASE + "/customer/account/login/")
+        pg.goto(BASE + "/entrar-cliente")
         pg.bring_to_front()
         print("Faça login na janela aberta. Aguardando até 10 min...", flush=True)
         for _ in range(200):
@@ -79,6 +79,42 @@ def login():
         else:
             print("Login não detectado.", file=sys.stderr)
         ctx.close()
+
+
+def login_auto() -> bool:
+    """Login sem janela (Chrome fora da tela) com HAYAMAX_EMAIL (é o CNPJ) / HAYAMAX_PASSWORD do .env — página
+    /entrar-cliente (mudou em dez/2026). Autorizado pelo usuário 22/dez/2026; erro de preenchimento nunca imprime
+    o valor digitado. Sessão salva em ESTADO (storage_state) pro coletar()."""
+    from dotenv import dotenv_values
+    env = {**dotenv_values(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")), **os.environ}
+
+    def seguro(f, *a):
+        try:
+            f(*a)
+            return True
+        except Exception as e:   # mensagem do Playwright repete o valor digitado (senha): nunca imprimir
+            print(f"login automático Hayamax: falha ao preencher ({type(e).__name__})", file=sys.stderr)
+            return False
+
+    os.makedirs(PERFIL, exist_ok=True)
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(PERFIL, headless=False, channel="chrome",
+                                                   args=["--window-position=-32000,-32000"])
+        pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+        pg.goto(BASE + "/entrar-cliente", timeout=60000)
+        pg.wait_for_timeout(5000)
+        if not LOGADO.search(pg.content()):
+            ok = (seguro(pg.locator("input[name='customer[stcd1]']").first.fill, env.get("HAYAMAX_EMAIL") or "")
+                  and seguro(pg.locator("input[name='customer[password]']").first.fill, env.get("HAYAMAX_PASSWORD") or ""))
+            if ok:
+                seguro(pg.get_by_role("button", name=re.compile(r"^Entrar$")).first.click)
+                pg.wait_for_timeout(9000)
+        logado = bool(LOGADO.search(pg.content()))
+        if logado:
+            ctx.storage_state(path=ESTADO)
+        ctx.close()
+    print("login automático Hayamax: " + ("OK — sessão salva" if logado else "falhou"), flush=True)
+    return logado
 
 
 def _abrir(p):
@@ -184,6 +220,9 @@ def coletar():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--login", action="store_true")
+    ap.add_argument("--login-auto", action="store_true", help="login sem janela com as credenciais do .env")
     ap.add_argument("--explorar", action="store_true")
     a = ap.parse_args()
+    if a.login_auto:
+        sys.exit(0 if login_auto() else 1)
     login() if a.login else explorar() if a.explorar else coletar()
