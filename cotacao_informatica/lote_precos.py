@@ -27,7 +27,8 @@ TRAVA_VELHA_S = 3 * 3600
 COL_COTAR = "▶ Cotar"   # status = linha 1 da coluna seguinte à ▶ Cotar (achada pelo cabeçalho, linha 2)
 # (nome, script, padrão do resumo final no stdout)
 LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
-        ("Hayamax", "precos_hayamax.py", r"(\d+) disponíveis c/ preço")]
+        ("Hayamax", "precos_hayamax.py", r"(\d+) disponíveis c/ preço"),
+        ("Oderço", "catalogo_oderco.py", r"(\d+) com preço")]
 TIMEOUT_S = 90 * 60
 
 

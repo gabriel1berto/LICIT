@@ -30,7 +30,8 @@ sys.path.insert(0, AQUI)
 
 # fornecedor -> (arquivo do catálogo, aba na planilha mestre)
 FORNECEDORES = [("GET", "get", "Cotação - GET"), ("TS Shara", "tsshara", "Cotação - TS Shara"),
-                ("Mazer", "mazer", "Cotação - Mazer"), ("Hayamax", "hayamax", "Cotação - Hayamax")]
+                ("Mazer", "mazer", "Cotação - Mazer"), ("Hayamax", "hayamax", "Cotação - Hayamax"),
+                ("Oderço", "oderco", "Cotação - Oderço")]
 ABA_COTACAO = "Cotação"
 # categoria do radar (filtro_informatica) -> categoria dos catálogos/criterios
 CAT_CATALOGO = {"SSD": "Armazenamento", "RAM": "Armazenamento", "Pen drive": "Armazenamento",
@@ -124,7 +125,8 @@ def linha_fornecedor(e: dict, it: dict, r: dict) -> dict:
         "Qtde": _num(it["quantidade"]), "Unid.": it.get("unidade_medida") or "",
         "Data do edital": _data(e["data_fim_vigencia"])[:10], "CEP de entrega": "CONFERIR",
         "Sugestão": sugestao, "Referência": sugestao, "Flag": r["status"],
-        "Preço antigo": r["preco"] or "", "Preço Hayamax": r["preco"] or "", "Preço": r["preco"] or "",
+        "Preço antigo": r["preco"] or "", "Preço Hayamax": r["preco"] or "", "Preço Oderço": r["preco"] or "",
+        "Preço Concórdia": r["preco"] or "", "Preço Multilaser": r["preco"] or "", "Preço": r["preco"] or "",
         "O que": r["conferir"],
     }
 
@@ -315,12 +317,13 @@ _DESTINOS: dict = {}
 
 
 def _destino(sh, gc, nome: str, aba: str):
-    """Aba onde escrever o fornecedor (cache por rodada). GET/TS/Mazer: última aba do IMPORTRANGE da planilha do
-    vendedor; Hayamax: aba da própria planilha. None = aba espelho sem IMPORTRANGE."""
+    """Aba onde escrever o fornecedor (cache por rodada). Aba espelho (IMPORTRANGE em A1, ex.: GET/TS/Mazer):
+    escreve na última aba citada da planilha do vendedor; senão (Hayamax, Oderço…): na própria aba."""
     if (sh.id, nome) not in _DESTINOS:
         alvo = sh.worksheet(aba)
-        if nome != "Hayamax":
-            dest = ultima_aba_importrange(alvo.acell("A1", value_render_option="FORMULA").value)
+        a1 = alvo.acell("A1", value_render_option="FORMULA").value or ""
+        if "IMPORTRANGE" in a1.upper():
+            dest = ultima_aba_importrange(a1)
             alvo = gc.open_by_key(dest[0]).worksheet(dest[1]) if dest else None
         _DESTINOS[(sh.id, nome)] = alvo
     return _DESTINOS[(sh.id, nome)]
@@ -350,6 +353,8 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
         onde.append(f"Cotação {len(novos)} (linha {linha1})")
     cnpj = _cnpj(edital["orgao_cnpj"])
     for nome, _, aba in FORNECEDORES:
+        if nome not in catalogos:
+            continue
         try:
             alvo = _destino(sh, gc, nome, aba)
             if alvo is None:
@@ -396,5 +401,7 @@ def texto_u1(quando, cotados: list[str], aguardando: list[str], erros: dict[str,
 
 
 def carregar_catalogos() -> dict[str, list[dict]]:
-    from comum import carregar
-    return {nome: carregar(arq) for nome, arq, _ in FORNECEDORES}
+    """Catálogos locais por fornecedor; fornecedor ainda sem catálogo (arquivo inexistente) fica de fora."""
+    from comum import DADOS, carregar
+    return {nome: carregar(arq) for nome, arq, _ in FORNECEDORES
+            if os.path.exists(os.path.join(DADOS, f"catalogo_{arq}.json"))}
