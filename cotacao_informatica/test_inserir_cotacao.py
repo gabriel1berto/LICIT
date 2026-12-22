@@ -86,3 +86,15 @@ def test_ja_no_fornecedor_por_cnpj_e_spec():
     linhas = [["DADOS"], ["Ref. edital", "CNPJ", "Produto", "Especificação técnica (descr)"],
               ["x", "10.763.998/0001-30", "Mouse", "Mouse USB"], ["y", "99.999.999/0001-99", "Mouse", "Teclado"]]
     assert ja_no_fornecedor(linhas, "10.763.998/0001-30", {"Mouse USB", "Teclado"}) == {"Mouse USB"}
+
+
+def test_texto_u1_lista_ok_problemas_e_preco_velho():
+    import datetime as dt
+    from inserir_cotacao import texto_u1
+    cats = {"GET": [{"preco_data": None}], "Mazer": [{"preco_data": "2026-12-17T10:00"}],
+            "Hayamax": [{"preco_data": "2026-12-22"}], "TS Shara": [{}]}
+    t = texto_u1(dt.datetime(2026, 12, 22, 12, 10), ["A", "B"], ["C"], {"GET": set(), "TS Shara": {"APIError: 403"}},
+                 cats, "2026-12-22")
+    assert t.startswith("cotação 22/12 12:10 · 2 edital(is) cotado(s) · 1 sem TR lido")
+    assert "✅ GET (sem preço no site), Hayamax" in t
+    assert "⚠️ TS Shara: APIError: 403; Mazer: preço de 17/12" in t

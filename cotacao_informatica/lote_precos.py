@@ -5,8 +5,8 @@ andamento na célula U1 da aba Editais (planilha de cotação de informática).
 
 Disparo (decisão do usuário 22/dez/2026):
 - tarefa do Agendador "LICIT - Lote de preços", todo dia 06:00 (PC desligado -> roda ao ligar);
-- caixinha T1 da aba Editais ("▶ Atualizar preços"): o leitor_tr.py (a cada ciclo) vê T1 marcada e
-  dispara este script em segundo plano; no fim, T1 é desmarcada aqui.
+- à mão: `python cotacao_informatica/lote_precos.py`. (T1 da aba Editais é o botão da COTAÇÃO, não deste lote;
+  a cotação mostra em U1 a data do preço de cada fornecedor.)
 Sem IA: só os scrapers precos_mazer.py / precos_hayamax.py. Sessão expirada não trava o resto: o
 fornecedor fica com o preço anterior e U1 avisa pra logar (`python <script> --login`).
 GET/TS Shara não têm preço no site (vendedor cota) — fora do lote.
@@ -24,7 +24,7 @@ REPO = os.path.dirname(AQUI)
 PASTA = os.path.join(REPO, "analise", ".leituras_tr")
 TRAVA = os.path.join(PASTA, "lote_precos.lock")
 TRAVA_VELHA_S = 3 * 3600
-CEL_BOTAO, CEL_STATUS = "T1", "U1"
+CEL_STATUS = "U1"
 # (nome, script, padrão do resumo final no stdout)
 LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
         ("Hayamax", "precos_hayamax.py", r"(\d+) disponíveis c/ preço")]
@@ -109,7 +109,6 @@ def main():
             log.flush()
             partes.append(resumo(nome, rc, saida, padrao))
         status(ws, texto_final(dt.datetime.now(), partes))
-        ws.update(range_name=CEL_BOTAO, values=[[False]], value_input_option="RAW")
     finally:
         os.remove(TRAVA)
 

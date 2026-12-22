@@ -449,25 +449,31 @@ def ler_um(con, id_: str) -> str:
 
 
 def cotar(con, sh, todas: list[list]) -> None:
-    """Caixinha "▶ Cotar nos fornecedores": edital com TR lido vai pra Cotação + abas dos fornecedores
-    (cotacao_informatica/inserir_cotacao.py). TR não lido = espera (a caixinha só vale depois do Ler TR)."""
+    """Botão T1 da aba Editais: cota os editais marcados em "▶ Cotar" (cotacao_informatica/inserir_cotacao.py).
+    Só edital com TR lido; o resto espera. No fim: ▶ Cotado marcado / ▶ Cotar desmarcado em cada linha
+    cotada, resumo em U1 (editais, fornecedores ok / com problema, idade do preço) e T1 desmarcado."""
+    import datetime as dt
     import publicar_informatica as P
+    t1 = str(todas[0][19]).strip().upper() if todas and len(todas[0]) > 19 else ""
+    if t1 != "TRUE":
+        return
     cab = todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else []
     ids = pedidos_da_aba(cab, todas[P.LINHA_CABECALHO:], COL_COTAR, decisao=False)
-    if not ids:
-        return
     sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
     import inserir_cotacao as C
-    with con.cursor() as cur:
-        cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (ids,))
-        cols = [d[0] for d in cur.description]
-        editais = {e["numero_controle_pncp"]: e for e in (dict(zip(cols, x)) for x in cur.fetchall())}
     import gspread
-    catalogos = gc = None
+    editais = {}
+    if ids:
+        with con.cursor() as cur:
+            cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (ids,))
+            cols = [d[0] for d in cur.description]
+            editais = {e["numero_controle_pncp"]: e for e in (dict(zip(cols, x)) for x in cur.fetchall())}
+    catalogos, gc = C.carregar_catalogos(), None
+    cotados, aguardando, erros = [], [], {n: set() for n, _, _ in C.FORNECEDORES}
     for id_ in ids:
         e = editais.get(id_)
         if not e or e.get("tr_status") != "lido":
-            print(f"cotar {id_}: TR não lido ({e and e.get('tr_status')}) — marque ▶ Ler TR antes", flush=True)
+            aguardando.append(id_)
             continue
         with con.cursor() as cur:
             cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, valor_unitario_estimado, spec_tr "
@@ -475,13 +481,23 @@ def cotar(con, sh, todas: list[list]) -> None:
                         "ORDER BY numero_item", (id_,))
             itens = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
         try:
-            catalogos = catalogos or C.carregar_catalogos()
             gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
                         if os.environ.get("GOOGLE_SA_JSON") else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"]))
-            C.inserir(sh, gc, e, itens, catalogos, log=log)
-            marcar_cotado(sh, cab, todas, id_)
+            falhas = C.inserir(sh, gc, e, itens, catalogos, log=log)
+            for nome, msg in falhas.items():
+                erros.setdefault(nome, set()).add(msg)
+            if "Cotação" not in falhas:
+                marcar_cotado(sh, cab, todas, id_)
+                cotados.append(id_)
         except Exception as ex:
+            erros.setdefault("Cotação", set()).add(f"{type(ex).__name__}: {str(ex)[:120]}")
             log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
+    agora = dt.datetime.now()
+    u1 = (C.texto_u1(agora, cotados, aguardando, erros, catalogos, f"{agora:%Y-%m-%d}") if ids
+          else f"cotação {agora:%d/%m %H:%M} · nada marcado em ▶ Cotar")
+    sh.values_batch_update({"valueInputOption": "RAW", "data": [
+        {"range": f"{P.ABA}!U1", "values": [[u1]]}, {"range": f"{P.ABA}!T1", "values": [[False]]}]})
+    log(f"botão T1: {u1}")
 
 
 def _col(cab: list, nome: str) -> int | None:
@@ -503,22 +519,6 @@ def marcar_cotado(sh, cab: list, todas: list[list], id_: str) -> None:
                 dados.append({"range": f"{P.ABA}!{P._letra(i_cotado)}{k}", "values": [[True]]})
             sh.values_batch_update({"valueInputOption": "RAW", "data": dados})
             return
-
-
-def disparar_lote(todas: list[list]) -> None:
-    """Caixinha T1 da aba Editais marcada -> roda cotacao_informatica/lote_precos.py em segundo plano
-    (demora dezenas de minutos; o lote desmarca T1 e mostra o andamento em U1)."""
-    t1 = str(todas[0][19]).strip().upper() if todas and len(todas[0]) > 19 else ""
-    if t1 != "TRUE":
-        return
-    sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
-    import lote_precos
-    if lote_precos.em_andamento():
-        return
-    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    subprocess.Popen([pyw, os.path.join(REPO, "cotacao_informatica", "lote_precos.py")], cwd=REPO,
-                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    log("lote de preços disparado pela caixinha T1")
 
 
 def _travar() -> bool:
@@ -580,7 +580,6 @@ def main():
                     log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
             if not args.id:
                 cotar(con, sh, todas)
-                disparar_lote(todas)
         finally:
             con.close()
     finally:

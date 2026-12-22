@@ -259,13 +259,15 @@ def ja_no_fornecedor(linhas: list[list], cnpj: str, specs: set[str]) -> set[str]
             if len(r) > max(i_cnpj, i_spec) and str(r[i_cnpj]).strip() == cnpj and str(r[i_spec]).strip() in specs}
 
 
-def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[dict]], log=print) -> int:
+def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[dict]], log=print) -> dict[str, str]:
     """Insere o edital na Cotação e nas abas dos fornecedores; cada destino confere sozinho o que já tem
-    (falha no meio se completa na rodada seguinte, sem duplicar). Devolve nº de linhas escritas."""
+    (falha no meio se completa na rodada seguinte, sem duplicar). Erro num fornecedor não para os outros.
+    Devolve {fornecedor: erro} dos que falharam (vazio = tudo certo)."""
+    erros: dict[str, str] = {}
     itens = [it for it in itens if it.get("spec_tr")]
     if not itens:
         log(f"cotar {edital['numero_controle_pncp']}: nenhum item com especificação do TR")
-        return 0
+        return {"Cotação": "nenhum item com especificação do TR"}
     res = {it["numero_item"]: casar_item(it["spec_tr"], categoria_catalogo(it["categoria"]), catalogos)
            for it in itens}
     escritas, onde = 0, []
@@ -281,23 +283,51 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
         onde.append(f"Cotação {len(novos)} (linha {linha1})")
     cnpj = _cnpj(edital["orgao_cnpj"])
     for nome, _, aba in FORNECEDORES:
-        alvo = sh.worksheet(aba)
-        if nome != "Hayamax":   # aba espelho por IMPORTRANGE: escreve na planilha do fornecedor
-            dest = ultima_aba_importrange(alvo.acell("A1", value_render_option="FORMULA").value)
-            if not dest:
-                log(f"cotar: aba '{aba}' sem IMPORTRANGE — {nome} pulado")
-                continue
-            alvo = gc.open_by_key(dest[0]).worksheet(dest[1])
-        tem = ja_no_fornecedor(alvo.get_all_values(), cnpj, {it["spec_tr"].strip() for it in itens})
-        faltam = [it for it in itens if it["spec_tr"].strip() not in tem]
-        if faltam:
-            anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in faltam])
-            escritas += len(faltam)
-            onde.append(f"{nome} {len(faltam)}")
+        try:
+            alvo = sh.worksheet(aba)
+            if nome != "Hayamax":   # aba espelho por IMPORTRANGE: escreve na planilha do fornecedor
+                dest = ultima_aba_importrange(alvo.acell("A1", value_render_option="FORMULA").value)
+                if not dest:
+                    erros[nome] = f"aba '{aba}' sem IMPORTRANGE"
+                    continue
+                alvo = gc.open_by_key(dest[0]).worksheet(dest[1])
+            tem = ja_no_fornecedor(alvo.get_all_values(), cnpj, {it["spec_tr"].strip() for it in itens})
+            faltam = [it for it in itens if it["spec_tr"].strip() not in tem]
+            if faltam:
+                anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in faltam])
+                escritas += len(faltam)
+                onde.append(f"{nome} {len(faltam)}")
+        except Exception as ex:
+            erros[nome] = f"{type(ex).__name__}: {str(ex)[:120]}"
+            log(f"cotar {edital['numero_controle_pncp']}: {nome} falhou — {erros[nome]}")
     if escritas:
         log(f"cotar {edital['numero_controle_pncp']}: " + ", ".join(onde) + "; mais barato: "
             + ", ".join(f"it {it['numero_item']}: {mais_barato(res[it['numero_item']]) or '— sem preço'}" for it in itens))
-    return escritas
+    return erros
+
+
+def data_preco(catalogo: list[dict]) -> str | None:
+    """Data do preço mais recente do catálogo (preco_data 'AAAA-MM-DD…'); None = catálogo sem preço."""
+    datas = [str(p["preco_data"])[:10] for p in catalogo if p.get("preco_data")]
+    return max(datas) if datas else None
+
+
+def texto_u1(quando, cotados: list[str], aguardando: list[str], erros: dict[str, set], catalogos: dict, hoje: str) -> str:
+    """Status da cotação pra célula U1 (puro): editais, fornecedores ok, com problema e a idade do preço."""
+    probl = {n: "; ".join(sorted(e)) for n, e in erros.items() if e}
+    for nome in catalogos:
+        d = data_preco(catalogos[nome])
+        if d and d < hoje:
+            probl.setdefault(nome, f"preço de {d[8:10]}/{d[5:7]}")
+    ok = [n for n in catalogos if n not in probl]
+    sem_preco = [n for n in ok if not data_preco(catalogos[n])]
+    txt = f"cotação {quando:%d/%m %H:%M} · {len(cotados)} edital(is) cotado(s)"
+    if aguardando:
+        txt += f" · {len(aguardando)} sem TR lido (marque ▶ Ler TR)"
+    txt += " · ✅ " + ", ".join(n + (" (sem preço no site)" if n in sem_preco else "") for n in ok) if ok else " · ✅ nenhum"
+    if probl:
+        txt += " · ⚠️ " + "; ".join(f"{n}: {m}" for n, m in probl.items())
+    return txt
 
 
 def carregar_catalogos() -> dict[str, list[dict]]:
