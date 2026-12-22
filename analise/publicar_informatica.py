@@ -27,10 +27,16 @@ LINHA1 = ("REGRAS DA LISTA: PNCP, proposta aberta · Dispensa + Pregão eletrôn
 CABECALHO = ("ID", "Edital", "CNPJ", "UASG", "Encerra", "Modalidade", "Modo de disputa",
              "Portal", "Esfera / CAPAG", "ME/EPP", "Itens de interesse", "Valor ref.",
              "Julgamento item/lote", "Entrega · Pagamento", "Habilitação",
-             "Tipo de precificação", "Decisão", "Obs")
+             "Tipo de precificação", "Decisão", "Obs", "▶ Ler TR")
 COLS_ROBO = CABECALHO[:16]
-COLS_USUARIO = ("Decisão", "Obs")
+COLS_USUARIO = ("Decisão", "Obs", "▶ Ler TR")
 DECISOES = ("Ler TR", "SIM", "NÃO")
+# Leitura do TR que não terminou em "lido" (leitor_tr.py): aviso na coluna Habilitação (spec §5.1).
+AVISO_TR = {
+    "ilegível": "⚠️ TR ilegível — conferir",
+    "sem TR": "⚠️ sem TR no PNCP — pedir ao órgão",
+    "rejeitado": "⚠️ leitura rejeitada — conferir",
+}
 
 _RE_NUMERO = re.compile(r"n[º°o]\s*(\S+)", re.IGNORECASE)
 _RE_HYPERLINK = re.compile(r'^=\s*H[YI]PERLINK\(\s*"(.*)"\s*[;,]\s*"(.*)"\s*\)\s*$',
@@ -139,7 +145,9 @@ def linha_edital(e: dict, itens: list[dict]) -> dict:
         "Valor ref.": _valor_ref(itens),
         "Julgamento item/lote": ", ".join(julg),
         "Entrega · Pagamento": entrega_pag,
-        "Habilitação": "\n".join(flags) if flags else ("—" if lido else ""),
+        "Habilitação": (AVISO_TR[e["tr_status"]] if e.get("tr_status") in AVISO_TR
+                        else "\n".join(["⚠️"] + flags) if e.get("tr_status") == "incompleto"
+                        else "\n".join(flags) if flags else ("—" if lido else "")),
         "Tipo de precificação": "Modelo de proposta" if e.get("modelo_proposta") else "",
     }
 
@@ -284,6 +292,7 @@ def garantir_aba(sh):
     ws.update(range_name=f"A{LINHA_CABECALHO}", values=[list(CABECALHO)])
     sid = ws.id
     i_dec = CABECALHO.index("Decisão")
+    i_ler = CABECALHO.index("▶ Ler TR")
     sh.batch_update({"requests": [
         {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 2}},
                                    "fields": "gridProperties.frozenRowCount"}},
@@ -310,6 +319,9 @@ def garantir_aba(sh):
                                "rule": {"condition": {"type": "ONE_OF_LIST",
                                                       "values": [{"userEnteredValue": d} for d in DECISOES]},
                                         "showCustomUi": True, "strict": False}}},
+        {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 2,
+                                         "startColumnIndex": i_ler, "endColumnIndex": i_ler + 1},
+                               "rule": {"condition": {"type": "BOOLEAN"}}}},
         {"addProtectedRange": {"protectedRange": {
             "range": {"sheetId": sid, "startColumnIndex": 0, "endColumnIndex": len(COLS_ROBO)},
             "description": "Colunas do robô (Coletor) — editar pode ser sobrescrito", "warningOnly": True}}},

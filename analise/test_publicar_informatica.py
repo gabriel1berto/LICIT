@@ -26,8 +26,8 @@ def test_cabecalho_e_colunas():
     assert CABECALHO == ("ID", "Edital", "CNPJ", "UASG", "Encerra", "Modalidade", "Modo de disputa",
                          "Portal", "Esfera / CAPAG", "ME/EPP", "Itens de interesse", "Valor ref.",
                          "Julgamento item/lote", "Entrega · Pagamento", "Habilitação",
-                         "Tipo de precificação", "Decisão", "Obs")
-    assert COLS_ROBO == CABECALHO[:16] and COLS_USUARIO == ("Decisão", "Obs")
+                         "Tipo de precificação", "Decisão", "Obs", "▶ Ler TR")
+    assert COLS_ROBO == CABECALHO[:16] and COLS_USUARIO == ("Decisão", "Obs", "▶ Ler TR")
     assert LINHA1.startswith("REGRAS DA LISTA: PNCP, proposta aberta")
 
 
@@ -308,3 +308,19 @@ def test_valor_ref_parcial():
 def test_linha_edital_url_so_digitos():
     e = dict(EDITAL, orgao_cnpj="01.377.215/0001-99", ano=" 2026", numero_sequencial="26/")
     assert "/01377215000199/2026/26" in linha_edital(e, ITENS)["Edital"]
+
+
+@pytest.mark.parametrize("status,aviso", [
+    ("ilegível", "⚠️ TR ilegível — conferir"),
+    ("sem TR", "⚠️ sem TR no PNCP — pedir ao órgão"),
+    ("rejeitado", "⚠️ leitura rejeitada — conferir"),
+])
+def test_linha_edital_aviso_de_leitura_do_tr(status, aviso):
+    e = dict(EDITAL, tr_status=status, habilitacao_flags=["⛔ Atestado"])
+    assert linha_edital(e, ITENS)["Habilitação"] == aviso
+
+
+def test_linha_edital_tr_incompleto_mostra_so_o_simbolo():
+    e = dict(EDITAL, tr_status="incompleto", habilitacao_flags=["⛔ Atestado"])
+    assert linha_edital(e, ITENS)["Habilitação"] == "⚠️\n⛔ Atestado"
+    assert linha_edital(dict(e, habilitacao_flags=[]), ITENS)["Habilitação"] == "⚠️"

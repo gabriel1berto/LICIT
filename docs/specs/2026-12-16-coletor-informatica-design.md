@@ -112,6 +112,7 @@ ao menos 1 item com categoria.
 | P | Tipo de precificação ("Modelo de proposta" ou vazio) | robô | TR |
 | Q | **Decisão** — lista: `Ler TR` · `SIM` · `NÃO` | usuário | — |
 | R | **Obs** | usuário | — |
+| S | **▶ Ler TR** — caixinha (22/12/2026) | usuário | — |
 
 Robô nunca escreve em Q e R. Cancelado depois de publicado: linha fica, B ganha prefixo "❌ cancelado".
 
@@ -129,7 +130,7 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 |---|---|---|---|
 | Coleta | GitHub Actions (existe) | termo 1x/dia 02h30 · varredura 06h e 15h | grava editais/itens + campos novos da API; o enriquecer (campos do edital, NCM/CATMAT) roda só no recorte da planilha |
 | Publicar | GitHub Actions, conta de serviço `licitar-publicar` (secret `GOOGLE_SA_JSON`) | depois de cada coleta | filtro da linha 1 → insere novos / atualiza A–P por ID |
-| Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | periódico; editais com Decisão = `Ler TR` e `tr_status ≠ lido` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
+| Leitura do TR — Claude Code | este PC, Agendador do Windows (`claude -p`) | a cada 30 min; editais com caixinha ▶ Ler TR ou Decisão = `Ler TR`, e `tr_status = pendente` | lê TR → grava JSON → validador → banco → Publicar atualiza M–P e `spec_tr` |
 
 ### 5.1 Leitura do TR — regras duras
 
@@ -142,6 +143,9 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 - Roda com a assinatura do usuário (sem API paga). PC desligado → Agendador roda na próxima vez que ligar.
 - JSON rejeitado → coluna O mostra `⚠️ leitura rejeitada — conferir`; nada é gravado parcial.
 - Leitura concluída não altera a Decisão do usuário; grava "TR lido em dd/mm" na nota da coluna O.
+  **Implementado 22/12/2026 (`analise/leitor_tr.py`, README Parte 4):** a nota "TR lido em" ainda **não** é
+  escrita (data fica em `tr_lido_em`); o Claude devolve o JSON pela saída do `claude -p` (sem ferramentas) e o
+  script grava; cada valor exige `trecho` literal conferido contra o texto extraído.
 
 ## 6. Falhas
 
