@@ -698,17 +698,18 @@ compartilhada com o e-mail da conta (Editor).
 Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Leitor de TR`
 (`pythonw -I analise\leitor_tr.py`, a cada 30 min; não sobrepõe rodadas — trava em `.leituras_tr/leitor.lock`).
 - **Pedido:** linha da aba Editais com a caixinha **▶ Ler TR** marcada **ou** Decisão = "Ler TR", e
-  `tr_status = 'pendente'` no banco. Até 3 editais por rodada (`--max`).
+  `tr_status = 'pendente'` no banco. Até 3 editais por rodada (`--max`); cada um vai pra aba assim que termina.
 - **Fluxo:** baixa os documentos do PNCP (extração do `analisa_edital.py`, com marcador `[arquivo p.N]`) →
   `claude -p` (prompt em `leitor_tr_prompt.md`) → validador → grava `editais`/`itens` → roda o publicar.
-- **Custo:** usa a assinatura do Claude, não a API. O script remove `ANTHROPIC_API_KEY` do ambiente do
+- **Custo:** usa a assinatura do Claude, não a API, com o modelo **Sonnet** (`MODELO`, consome menos do limite). O script remove `ANTHROPIC_API_KEY` do ambiente do
   `claude` (com ela, cobraria na API) e chama sem ferramentas, sem MCP e sem hooks. Não usar `--bare`
   (só autentica por API key). Cada leitura consome do limite de uso da assinatura.
 - **Validador (nada parcial):** campos exatos do schema; rótulo só da lista fechada; um objeto por item de
   interesse; todo valor preenchido com `trecho` literal (15–300 caracteres) que **existe** no texto extraído
   (comparação sem caixa/pontuação/quebra de linha). Falhou → `tr_status = 'rejeitado'`, nada gravado.
   Item por lote/global acrescenta `⛔ Lote/global` sozinho.
-- **Status:** sem arquivo no PNCP → `sem TR`; extração insuficiente (CLAUDE.md §7.7) → `ilegível`;
+- **Status:** nenhum item de interesse com especificação (ex.: PNCP só tem o aviso) → `incompleto`, aba mostra `⚠️`
+  antes das flags; sem arquivo no PNCP → `sem TR`; extração insuficiente (CLAUDE.md §7.7) → `ilegível`;
   documentos acima de 600 mil caracteres → `rejeitado` (não trunca). Erro de rede/Claude → fica `pendente`,
   tenta na próxima rodada. Status ≠ `pendente` não é relido sozinho: `python analise/leitor_tr.py --id <ID>`.
 - Texto, resposta e motivo de cada leitura: `analise/.leituras_tr/<ID>/` (gitignorado); `log.txt` e

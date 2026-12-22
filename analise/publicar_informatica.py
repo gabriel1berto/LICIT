@@ -146,6 +146,7 @@ def linha_edital(e: dict, itens: list[dict]) -> dict:
         "Julgamento item/lote": ", ".join(julg),
         "Entrega · Pagamento": entrega_pag,
         "Habilitação": (AVISO_TR[e["tr_status"]] if e.get("tr_status") in AVISO_TR
+                        else "\n".join(["⚠️"] + flags) if e.get("tr_status") == "incompleto"
                         else "\n".join(flags) if flags else ("—" if lido else "")),
         "Tipo de precificação": "Modelo de proposta" if e.get("modelo_proposta") else "",
     }

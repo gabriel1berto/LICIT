@@ -47,6 +47,7 @@ TRAVA_VELHA_S = 3 * 3600
 PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens; acima disso rejeita (não trunca: truncar = null falso)
 TIMEOUT_CLAUDE_S = 20 * 60
+MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
 COL_BOTAO, COL_DECISAO = "▶ Ler TR", "Decisão"
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
@@ -250,7 +251,7 @@ def claude_exe() -> str:
 def chamar_claude(entrada: str) -> str:
     # Sem ANTHROPIC_API_KEY: o Claude Code usa a assinatura (OAuth). Com ela, cobraria na API.
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    cmd = [claude_exe(), "-p", "--tools", "", "--no-session-persistence", "--strict-mcp-config",
+    cmd = [claude_exe(), "-p", "--model", MODELO, "--tools", "", "--no-session-persistence", "--strict-mcp-config",
            "--settings", json.dumps({"disableAllHooks": True}), "--output-format", "json"]
     r = subprocess.run(cmd, input=entrada, capture_output=True, text=True, encoding="utf-8",
                        env=env, timeout=TIMEOUT_CLAUDE_S, cwd=PASTA)
@@ -299,12 +300,12 @@ def marcar_status(con, id_: str, status: str) -> None:
     con.commit()
 
 
-def gravar(con, id_: str, d: dict) -> None:
+def gravar(con, id_: str, d: dict, status: str = "lido") -> None:
     with con.cursor() as cur:
         cur.execute("""UPDATE informatica.editais SET habilitacao_flags = %s, entrega = %s, pagamento = %s,
-                       modelo_proposta = %s, tr_status = 'lido', tr_lido_em = now()
+                       modelo_proposta = %s, tr_status = %s, tr_lido_em = now()
                        WHERE numero_controle_pncp = %s""",
-                    (d["habilitacao_flags"], d["entrega"], d["pagamento"], d["modelo_proposta"], id_))
+                    (d["habilitacao_flags"], d["entrega"], d["pagamento"], d["modelo_proposta"], status, id_))
         for n, it in d["itens"].items():
             cur.execute("""UPDATE informatica.itens SET julgamento = %s, numero_lote = %s, spec_tr = %s,
                            spec_fonte = %s WHERE numero_controle_pncp = %s AND numero_item = %s""",
@@ -372,10 +373,12 @@ def ler_um(con, id_: str) -> str:
         _salvar(pasta, "motivo.txt", str(e))
         log(f"{id_}: rejeitado — {e}")
         return "rejeitado"
-    gravar(con, id_, dados)
-    log(f"{id_}: lido em {time.time() - t0:.0f}s — flags {dados['habilitacao_flags']}, "
+    # Nenhum item com especificação = faltou o TR de verdade (ex.: PNCP só tem o aviso) -> 'incompleto' (⚠️).
+    status = "lido" if any(x["spec_tr"] for x in dados["itens"].values()) else "incompleto"
+    gravar(con, id_, dados, status)
+    log(f"{id_}: {status} em {time.time() - t0:.0f}s — flags {dados['habilitacao_flags']}, "
         f"{sum(1 for x in dados['itens'].values() if x['spec_tr'])}/{len(itens)} itens com spec")
-    return "lido"
+    return status
 
 
 def _travar() -> bool:
@@ -425,16 +428,13 @@ def main():
             if args.simular:
                 print("\n".join(ids), flush=True)
                 return
-            mudou = 0
             for id_ in ids[:args.max]:
                 try:
                     if ler_um(con, id_) != "ausente":
-                        mudou += 1
+                        P.publicar()   # cada edital aparece na aba assim que termina, sem esperar a rodada
                 except Exception as e:   # erro de infraestrutura: fica 'pendente', tenta na próxima rodada
                     con.rollback()
                     log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
-            if mudou:
-                P.publicar()
         finally:
             con.close()
     finally:

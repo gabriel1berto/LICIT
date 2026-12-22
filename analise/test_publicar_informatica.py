@@ -318,3 +318,9 @@ def test_linha_edital_url_so_digitos():
 def test_linha_edital_aviso_de_leitura_do_tr(status, aviso):
     e = dict(EDITAL, tr_status=status, habilitacao_flags=["⛔ Atestado"])
     assert linha_edital(e, ITENS)["Habilitação"] == aviso
+
+
+def test_linha_edital_tr_incompleto_mostra_so_o_simbolo():
+    e = dict(EDITAL, tr_status="incompleto", habilitacao_flags=["⛔ Atestado"])
+    assert linha_edital(e, ITENS)["Habilitação"] == "⚠️\n⛔ Atestado"
+    assert linha_edital(dict(e, habilitacao_flags=[]), ITENS)["Habilitação"] == "⚠️"
