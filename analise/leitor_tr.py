@@ -45,7 +45,7 @@ PASTA = os.path.join(AQUI, ".leituras_tr")
 TRAVA = os.path.join(PASTA, "leitor.lock")
 TRAVA_VELHA_S = 3 * 3600
 PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
-MAX_CHARS = 600_000            # ~150k tokens; acima disso rejeita (não trunca: truncar = null falso)
+MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
 COL_BOTAO, COL_DECISAO = "▶ Ler TR", "Decisão"
@@ -223,15 +223,79 @@ def _extrair_pdf_paginado(nome: str, content: bytes) -> tuple[bool, str]:
     return ok, f"=== {nome} ===\n" + texto
 
 
-def baixar(id_: str) -> str:
-    """Texto de todos os documentos do edital. Levanta SemTR / ExtracaoInsuficiente."""
+# Ordem de prioridade quando os documentos não cabem (usuário, 22/dez/2026: "principalmente TR e modelo de
+# precificação"). Nome do arquivo, sem acento/caixa; o 1º padrão que casar define a prioridade.
+PRIORIDADE_DOC = [
+    (0, r"termo de refer|\btr\b|projeto basico"),
+    (1, r"modelo|proposta|precifica|planilha|anexo"),
+    (2, r"edital|aviso|dispensa|pregao"),
+    (3, r"minuta|contrato|\bata\b"),
+    (4, r"esclarec|impugna|errata|retifica"),
+    (9, r"estudo tecnico|\betp\b|mapa de risco|pesquisa|cotac|orcament|\bdfd\b|parecer|autoriza|portaria|despacho"),
+]
+TERMOS_PAGINA = r"entreg|pagament|prazo|julgament|lote|atestad|amostra|habilita|instala|proposta|modelo|garantia|especifica"
+PAGINAS_INICIAIS = 3
+
+
+def _sem_acento(s: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+
+
+def prioridade(nome: str) -> int:
+    n = _sem_acento(nome).replace("_", " ")
+    return next((p for p, rx in PRIORIDADE_DOC if re.search(rx, n)), 5)
+
+
+def _paginas(texto: str) -> list[str]:
+    """Quebra o texto de um documento nos marcadores [arquivo p.N]; docx/outros = 1 bloco só."""
+    partes = [p for p in re.split(r"(?m)^(?=\[[^\]\n]* p\.\d+\]$)", texto) if p.strip()]
+    if len(partes) > 1 and not partes[0].startswith("["):   # cabeçalho "=== arquivo ===" vai junto da p.1
+        partes[:2] = [partes[0] + partes[1]]
+    return partes
+
+
+def selecionar(docs: list[tuple[str, str]], palavras_itens: list[str], limite: int = MAX_CHARS) -> tuple[str, str]:
+    """Texto enviado ao Claude. Tudo, se couber. Senão: documentos por prioridade; o que não couber inteiro
+    entra só com as páginas iniciais + as que citam termo-chave ou item de interesse. Devolve (texto, nota)."""
+    if sum(len(t) for _, t in docs) <= limite:
+        return "\n\n".join(t for _, t in docs), ""
+    rx_itens = re.compile("|".join(re.escape(w) for w in palavras_itens if len(w) >= 4) or "$^", re.I)
+    rx_termos = re.compile(TERMOS_PAGINA, re.I)
+    saida, usado, notas = [], 0, []
+    for nome, t in sorted(docs, key=lambda d: prioridade(d[0])):
+        if prioridade(nome) == 9:   # ETP, mapa de riscos, pesquisa de preço…: fora quando não cabe tudo
+            notas.append(f"{nome}: fora")
+            continue
+        if usado + len(t) <= limite:
+            saida.append(t)
+            usado += len(t)
+            continue
+        pags = _paginas(t)
+        escolhidas = [p for k, p in enumerate(pags)
+                      if k < PAGINAS_INICIAIS or rx_itens.search(_sem_acento(p)) or rx_termos.search(_sem_acento(p))]
+        parcial = []
+        for p in escolhidas:
+            if usado + len(p) > limite:
+                break
+            parcial.append(p)
+            usado += len(p)
+        if parcial:
+            saida.append("\n".join(parcial))
+        notas.append(f"{nome}: {len(parcial)} de {len(pags)} página(s)")
+    nota = "Documentos grandes: enviado só parte — " + "; ".join(notas)
+    return "\n\n".join(saida) + f"\n\n[{nota}]", nota
+
+
+def baixar(id_: str) -> list[tuple[str, str]]:
+    """(nome, texto) de cada documento do edital. Levanta SemTR / ExtracaoInsuficiente."""
     import analisa_edital as A
     A._extrair_pdf = _extrair_pdf_paginado   # _extrair_arquivo resolve o nome na hora da chamada
     cnpj, ano, seq = parse_id(id_)
     if not A.pncp_get(f"{cnpj}/compras/{ano}/{seq:06d}/arquivos"):
         raise SemTR("PNCP não tem arquivo para o edital")
-    texto, _, _ = A.baixar_documentos(cnpj, ano, seq)
-    return texto
+    _, _, textos = A.baixar_documentos(cnpj, ano, seq)
+    return textos
 
 
 class SemTR(Exception):
@@ -346,7 +410,7 @@ def ler_um(con, id_: str) -> str:
         log(f"{id_}: sem item de interesse — ignorado")
         return "ausente"
     try:
-        texto = baixar(id_)
+        docs = baixar(id_)
     except SemTR as e:
         marcar_status(con, id_, "sem TR")
         _salvar(pasta, "motivo.txt", str(e))
@@ -357,14 +421,15 @@ def ler_um(con, id_: str) -> str:
         _salvar(pasta, "motivo.txt", str(e))
         log(f"{id_}: ilegível — {e}")
         return "ilegível"
+    texto = "\n\n".join(t for _, t in docs)   # completo: o validador confere os trechos contra ele
     _salvar(pasta, "texto.txt", texto)
-    if len(texto) > MAX_CHARS:
-        marcar_status(con, id_, "rejeitado")
-        _salvar(pasta, "motivo.txt", f"documentos com {len(texto)} caracteres (máx {MAX_CHARS})")
-        log(f"{id_}: rejeitado — documentos grandes demais ({len(texto)} chars)")
-        return "rejeitado"
+    palavras = [_sem_acento(w) for x in itens for w in [x["categoria"] or ""] + (x["descricao"] or "").split()[:3]]
+    enviado, nota = selecionar(docs, palavras)
+    if nota:
+        _salvar(pasta, "enviado.txt", enviado)
+        log(f"{id_}: {nota}")
     t0 = time.time()
-    saida = chamar_claude(montar_entrada(edital, itens, texto))
+    saida = chamar_claude(montar_entrada(edital, itens, enviado))
     _salvar(pasta, "resposta.txt", saida)
     try:
         dados = validar(extrair_json(saida), texto, [x["numero_item"] for x in itens])

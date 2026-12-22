@@ -152,3 +152,36 @@ def test_pedidos_sem_coluna_da_caixinha_usa_so_decisao():
 def test_julgamento_por_lote_acrescenta_flag():
     it = dict(OK["itens"][0], julgamento="lote", numero_lote="2")
     assert validar(_r(itens=[it]), TEXTO, [3])["habilitacao_flags"] == ["⛔ Atestado", "⛔ Lote/global"]
+
+
+from leitor_tr import prioridade, selecionar  # noqa: E402
+
+
+def test_prioridade_por_nome():
+    assert prioridade("TERMO DE REFERENCIA ATUALIZADO.pdf") == 0
+    assert prioridade("ANEXOS_III_A_V__EDITAVEIS_.docx") == 1
+    assert prioridade("AVISO_DE_DISPENSA_041.pdf") == 2
+    assert prioridade("MINUTA - CONTRATO.pdf") == 3
+    assert prioridade("Mapa_de_Riscos_Fase_50.pdf") == 9
+    assert prioridade("qualquer.pdf") == 5
+
+
+def test_selecionar_tudo_cabe():
+    texto, nota = selecionar([("a.pdf", "x" * 10), ("b.pdf", "y" * 10)], [], limite=100)
+    assert nota == "" and "x" * 10 in texto and "y" * 10 in texto
+
+
+def test_selecionar_prioriza_tr_e_corta_paginas_irrelevantes():
+    tr = "=== TR.pdf ===\n[TR.pdf p.1]\n" + "spec " * 10
+    paginas = [f"[AVISO.pdf p.{k}]\n" + ("lista de jogos " * 20) for k in range(1, 30)]
+    paginas[10] = "[AVISO.pdf p.11]\nO pagamento será em 30 dias " + "z" * 200
+    paginas[20] = "[AVISO.pdf p.21]\nItem 5 MONITOR 24 polegadas " + "w" * 200
+    aviso = "=== AVISO.pdf ===\n" + "\n".join(paginas)
+    estudo = "=== ETP.pdf ===\n" + "e" * 500
+    texto, nota = selecionar([("ETP.pdf", estudo), ("AVISO.pdf", aviso), ("TR.pdf", tr)], ["monitor"], limite=2000)
+    assert texto.index("spec") < texto.index("[AVISO.pdf p.1]")         # TR primeiro
+    assert "[AVISO.pdf p.11]" in texto and "[AVISO.pdf p.21]" in texto   # pagamento e item de interesse
+    assert "[AVISO.pdf p.15]" not in texto                               # página sem termo-chave sai
+    assert "e" * 500 not in texto                                        # ETP (prioridade 9) não coube
+    assert "AVISO.pdf: 5 de 29 página(s)" in nota and "ETP.pdf: fora" in nota
+    assert len(texto) <= 2000 + len(nota) + 10
