@@ -48,7 +48,7 @@ PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
-COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar nos fornecedores"
+COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar"   # coluna achada pelo começo do nome
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
            "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
@@ -184,7 +184,8 @@ def parse_id(id_: str) -> tuple[str, int, int]:
 def pedidos_da_aba(cabecalho: list, dados: list[list], col: str = COL_BOTAO, decisao: bool = True) -> list[str]:
     """IDs das linhas com a caixinha `col` marcada (ou Decisão = 'Ler TR', se `decisao`); coluna pelo nome."""
     pos = {str(c).strip(): i for i, c in reversed(list(enumerate(cabecalho)))}
-    i_id, i_bt, i_dec = pos.get("ID"), pos.get(col), pos.get(COL_DECISAO) if decisao else None
+    i_bt = pos.get(col, next((i for n, i in sorted(pos.items(), key=lambda x: x[1]) if n.startswith(col)), None))
+    i_id, i_dec = pos.get("ID"), pos.get(COL_DECISAO) if decisao else None
     if i_id is None:
         return []
     ids = []

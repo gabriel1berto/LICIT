@@ -191,4 +191,5 @@ def test_selecionar_prioriza_tr_e_corta_paginas_irrelevantes():
 def test_pedidos_cotar_ignora_decisao():
     cab = ["ID", "Decisão", "▶ Ler TR", "▶ Cotar nos fornecedores"]
     dados = [["A", "Ler TR", "FALSE", "FALSE"], ["B", "", "TRUE", "TRUE"]]
-    assert pedidos_da_aba(cab, dados, "▶ Cotar nos fornecedores", decisao=False) == ["B"]
+    assert pedidos_da_aba(cab, dados, "▶ Cotar", decisao=False) == ["B"]
+    assert pedidos_da_aba(["ID", "▶ Cotar"], [["C", "TRUE"]], "▶ Cotar", decisao=False) == ["C"]
