@@ -290,7 +290,8 @@ def selecionar(docs: list[tuple[str, str]], palavras_itens: list[str], limite: i
 def baixar(id_: str) -> list[tuple[str, str]]:
     """(nome, texto) de cada documento do edital. Levanta SemTR / ExtracaoInsuficiente."""
     import analisa_edital as A
-    A._extrair_pdf = _extrair_pdf_paginado   # _extrair_arquivo resolve o nome na hora da chamada
+    A._extrair_pdf = _extrair_pdf_paginado   # PDF sem extensão no nome cai aqui
+    A.EXTRATORES[".pdf"] = _extrair_pdf_paginado   # .pdf vai pelo dicionário (montado no import)
     cnpj, ano, seq = parse_id(id_)
     if not A.pncp_get(f"{cnpj}/compras/{ano}/{seq:06d}/arquivos"):
         raise SemTR("PNCP não tem arquivo para o edital")
@@ -459,6 +460,9 @@ def _travar() -> bool:
 
 def main():
     os.makedirs(PASTA, exist_ok=True)
+    if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):   # console cp1252 quebrava no "⛔"
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     if sys.stdout is None:   # pythonw.exe (Agendador, sem janela): saída vai pra arquivo
         sys.stdout = sys.stderr = open(os.path.join(PASTA, "saida.txt"), "a", encoding="utf-8")
     from dotenv import load_dotenv

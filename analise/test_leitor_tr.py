@@ -185,3 +185,4 @@ def test_selecionar_prioriza_tr_e_corta_paginas_irrelevantes():
     assert "e" * 500 not in texto                                        # ETP (prioridade 9) não coube
     assert "AVISO.pdf: 5 de 29 página(s)" in nota and "ETP.pdf: fora" in nota
     assert len(texto) <= 2000 + len(nota) + 10
+
