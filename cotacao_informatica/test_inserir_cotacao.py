@@ -19,15 +19,17 @@ def test_link_e_linha_cotacao():
     assert l["Especificação técnica"] == "Headset USB com microfone"
 
 
-def test_mais_barato_so_entre_os_que_atendem():
+def test_mais_barato_so_confirmado_e_dentro_da_referencia():
     res = {"Mazer": {"nivel": 1, "preco": 50.0}, "Hayamax": {"nivel": 9, "preco": 10.0},
-           "GET": {"nivel": 0, "preco": None}, "TS Shara": {"nivel": 1, "preco": 40.0}}
-    assert mais_barato(res) == "TS Shara"
+           "GET": {"nivel": 0, "preco": None}, "TS Shara": {"nivel": 0, "preco": 40.0}, "Oderço": {"nivel": 0, "preco": 30.0}}
+    assert mais_barato(res) == "Oderço"
+    assert mais_barato(res, ref=35) == "Oderço" and mais_barato(res, ref=25) is None
+    assert mais_barato({"Mazer": {"nivel": 1, "preco": 5.0}}) is None          # ⚠️ nunca é escolhido sozinho
     assert mais_barato({"GET": {"nivel": 0, "preco": None}}) is None
 
 
 def test_mais_barato_atende_antes_de_confirmar():
-    # caso real 22/12: kit teclado+mouse — Hayamax ⚠️ (só teclado, dúvida de DPI) R$ 24,52 x Mazer ✅ R$ 26,10
+    # caso real 22/12: kit teclado+mouse — Hayamax ⚠️ (só teclado) R$ 24,52 x Mazer ✅ R$ 26,10
     res = {"Hayamax": {"nivel": 1, "preco": 24.52}, "Mazer": {"nivel": 0, "preco": 26.10}}
     assert mais_barato(res) == "Mazer"
 

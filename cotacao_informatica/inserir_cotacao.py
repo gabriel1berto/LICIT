@@ -71,11 +71,15 @@ def casar_item(desc: str, categoria: str, catalogos: dict[str, list[dict]]) -> d
     return out
 
 
-def mais_barato(res: dict[str, dict]) -> str | None:
-    """Menor preço entre os que atendem, ✅ (ou só dúvida leve) antes de ⚠️ — mesma regra do casar
-    (13/dez/2026). None se nenhum que atende tem preço."""
-    ok = [(r["nivel"], r["preco"], n) for n, r in res.items() if r["nivel"] < 9 and r["preco"]]
-    return min(ok)[2] if ok else None
+def mais_barato(res: dict[str, dict], ref: float | None = None) -> str | None:
+    """Fornecedor Escolhido automático: menor preço entre os que ATENDEM CONFIRMADO (✅ ou só dúvida leve: cor,
+    garantia…) e não passam do preço de referência do edital (ref > 0). ⚠️ (critério não conferido — comum em
+    fornecedor só com nome, sem ficha: Oderço/Concórdia/Hayamax) nunca é escolhido sozinho; fica como sugestão
+    na aba do fornecedor (decisão do usuário 22/dez/2026, após teste: 600 VA escolhido p/ item de 100 kW).
+    None = nenhum elegível, usuário decide."""
+    ok = [(r["preco"], n) for n, r in res.items()
+          if r["nivel"] == 0 and r["preco"] and not (ref and ref > 0 and r["preco"] > ref)]
+    return min(ok)[1] if ok else None
 
 
 # ---- Linhas (puro) ----
@@ -264,7 +268,8 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
         _copiar_formato(ws, ult + 1, ini, len(valores))
         if formulas:
             _copiar_formulas(ws, ult + 1, ini, len(valores), todas[ult])
-    datas = {i for i, c in enumerate(cab) if str(c).strip().startswith(("Encerramento", "Data do edital"))}
+    datas = {i for i, c in enumerate(cab) if str(c).strip().startswith(("Encerramento", "Data do edital", "Link PNCP",
+                                                                          "Link Portal"))}
     _escrever(ws, ini, [montar_linha(cab, v) for v in valores], datas)
     if formulas:   # Cotação: fórmulas fixas por cima das copiadas (USER_ENTERED, pra virar fórmula)
         _escrever(ws, ini, [formulas_fixas(cab, ini + k) for k in range(len(valores))],
@@ -274,6 +279,7 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
 
 
 FMT_DATA = {"type": "DATE", "pattern": "dd/mm/yyyy"}
+FMT_MOEDA = {"type": "CURRENCY", "pattern": '"R$" #,##0'}
 
 # Fórmulas que o robô escreve em toda linha nova da Cotação (não dependem da linha de cima, que pode não ter):
 # bloco Concórdia (mesmo molde do Hayamax: flag J, preço K, sugestão I da aba do fornecedor) e COGS com Concórdia.
@@ -316,10 +322,9 @@ def ajustar_formato(ws, cab: list, ini: int, n: int) -> None:
         if nome.startswith(("Encerramento", "Data do edital")):
             reqs.append({"repeatCell": {"range": faixa, "cell": {"userEnteredFormat": {"numberFormat": FMT_DATA}},
                                         "fields": "userEnteredFormat.numberFormat"}})
-        elif nome.startswith("Link"):
-            reqs.append({"repeatCell": {"range": faixa, "cell": {"userEnteredFormat": {"textFormat": {
-                "foregroundColor": {"red": 0, "green": 0, "blue": 0}, "underline": False}}},
-                "fields": "userEnteredFormat.textFormat.foregroundColor,userEnteredFormat.textFormat.underline"}})
+        elif nome == "R$":   # preço de cada fornecedor (a coluna da Concórdia nunca teve formato de moeda)
+            reqs.append({"repeatCell": {"range": faixa, "cell": {"userEnteredFormat": {"numberFormat": FMT_MOEDA}},
+                                        "fields": "userEnteredFormat.numberFormat"}})
     meta = ws.spreadsheet.fetch_sheet_metadata({"fields": "sheets(properties(sheetId),conditionalFormats)"})
     regras = next((x.get("conditionalFormats", []) for x in meta["sheets"] if x["properties"]["sheetId"] == ws.id), [])
     fim = ini - 1 + n
@@ -360,6 +365,40 @@ def _destino(sh, gc, nome: str, aba: str):
     return _DESTINOS[(sh.id, nome)]
 
 
+def _ref(it: dict) -> float | None:
+    v = it.get("valor_unitario_estimado")
+    return float(v) if v else None
+
+
+def revisar_escolha(ws, todas: list, h: int, edital: dict, itens: list[dict], res: dict, log=print) -> None:
+    """Linha já na Cotação: troca o Fornecedor Escolhido se houver ✅ elegível mais barato que o atual (atual sem
+    preço/fora do casamento conta como mais caro). Nunca apaga escolha — sem elegível, fica como está."""
+    cab = todas[h]
+    i_link, i_item, i_esc = _achar(cab, "Link PNCP"), _achar(cab, "Item"), _achar(cab, "Fornecedor Escolhido")
+    if None in (i_link, i_item, i_esc):
+        return
+    link = link_pncp(edital)
+    inverso = {v: k for k, v in NOME_ESCOLHIDO.items()}
+    dados = []
+    for it in itens:
+        novo = mais_barato(res[it["numero_item"]], _ref(it))
+        if not novo:
+            continue
+        for k, r in enumerate(todas[h + 1:], h + 2):
+            if len(r) > max(i_link, i_item, i_esc) and str(r[i_link]).strip().rstrip("/") == link \
+                    and str(r[i_item]).strip() == str(it["numero_item"]):
+                atual = inverso.get(str(r[i_esc]).strip(), str(r[i_esc]).strip())
+                p_atual = (res[it["numero_item"]].get(atual) or {}).get("preco") \
+                    if (res[it["numero_item"]].get(atual) or {}).get("nivel") == 0 else None
+                if atual != novo and (p_atual is None or res[it["numero_item"]][novo]["preco"] < p_atual):
+                    dados.append({"range": f"'{ws.title}'!{_letra(i_esc)}{k}",
+                                  "values": [[NOME_ESCOLHIDO.get(novo, novo)]]})
+                    log(f"revisão linha {k} it {it['numero_item']}: {atual or '(vazio)'} -> {novo} "
+                        f"R$ {res[it['numero_item']][novo]['preco']}")
+    if dados:
+        ws.spreadsheet.values_batch_update({"valueInputOption": "RAW", "data": dados})
+
+
 def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[dict]], log=print) -> dict[str, str]:
     """Insere o edital na Cotação e nas abas dos fornecedores; cada destino confere sozinho o que já tem
     (falha no meio se completa na rodada seguinte, sem duplicar). Erro num fornecedor não para os outros.
@@ -377,8 +416,9 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
     h = linha_cabecalho(todas)
     ja = ja_na_cotacao(todas[h], todas[h + 1:], link_pncp(edital))
     novos = [it for it in itens if str(it["numero_item"]) not in ja]
+    revisar_escolha(ws, todas, h, edital, [it for it in itens if str(it["numero_item"]) in ja], res, log)
     if novos:
-        linha1 = anexar(ws, [linha_cotacao(edital, it, mais_barato(res[it["numero_item"]])) for it in novos],
+        linha1 = anexar(ws, [linha_cotacao(edital, it, mais_barato(res[it["numero_item"]], _ref(it))) for it in novos],
                         formulas=True)
         escritas += len(novos)
         onde.append(f"Cotação {len(novos)} (linha {linha1})")
@@ -403,7 +443,8 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
             log(f"cotar {edital['numero_controle_pncp']}: {nome} falhou — {erros[nome]}")
     if escritas:
         log(f"cotar {edital['numero_controle_pncp']}: " + ", ".join(onde) + "; mais barato: "
-            + ", ".join(f"it {it['numero_item']}: {mais_barato(res[it['numero_item']]) or '— sem preço'}" for it in itens))
+            + ", ".join(f"it {it['numero_item']}: {mais_barato(res[it['numero_item']], _ref(it)) or '— você decide'}"
+                        for it in itens))
     return erros
 
 
