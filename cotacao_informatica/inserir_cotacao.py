@@ -50,6 +50,7 @@ def categoria_catalogo(cat: str) -> str:
 def casar_item(desc: str, categoria: str, catalogos: dict[str, list[dict]]) -> dict[str, dict]:
     """Por fornecedor: status (✅/⚠️/❌/—), produto, link, preço (ou None), o que conferir."""
     from casar import _preco, _so_duvida_leve, melhor
+    from requisitos import faltando
     item = {"desc": desc, "categoria": categoria}
     out = {}
     for nome, cat in catalogos.items():
@@ -62,10 +63,15 @@ def casar_item(desc: str, categoria: str, catalogos: dict[str, list[dict]]) -> d
         status = "✅" if nf == 0 and nd == 0 and c.res else ("⚠️" if nf == 0 else "❌")
         duv = "; ".join(f"{k}: {d}" for s, k, d in c.res if s == "?")
         fal = "; ".join(f"{k}: {d}" for s, k, d in c.res if s == "FALHA")
-        conferir = " · ".join(x for x in (f"Confirmar: {duv}" if duv else "", f"NÃO atende: {fal}" if fal else "") if x)
+        # TRAVA do ✅ (22/dez/2026): todo requisito mensurável/técnico do TR precisa de comprovação no produto
+        falta = faltando(desc, p, [f"{k}: {d}" for s, k, d in c.res if s == "OK"]) if not nf else []
+        conferir = " · ".join(x for x in (f"NÃO conferido no produto: {', '.join(falta)}" if falta else "",
+                                          f"Confirmar: {duv}" if duv else "", f"NÃO atende: {fal}" if fal else "") if x)
         preco = _preco(p)
         # nível de desempate (casar.duas_etapas): 0 = ✅ ou só dúvida leve (cor, garantia…), 1 = ⚠️, 9 = ❌
-        nivel = 9 if nf else (0 if c.res and _so_duvida_leve(c) else 1)
+        nivel = 9 if nf else (0 if c.res and _so_duvida_leve(c) and not falta else 1)
+        if falta and status == "✅":
+            status = "⚠️"
         out[nome] = {"status": status, "produto": p["nome"], "link": p["link"], "preco": preco, "nivel": nivel,
                      "conferir": conferir if preco else " · ".join(x for x in (conferir, SEM_PRECO) if x)}
     return out
