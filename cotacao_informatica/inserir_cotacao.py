@@ -104,12 +104,13 @@ def ref_edital(e: dict) -> str:
 def linha_cotacao(e: dict, it: dict, escolhido: str | None) -> dict:
     """Valores da Cotação, por nome de coluna (prefixo — ver _achar)."""
     return {
-        "Ref. edital": ref_edital(e), "CNPJ": _cnpj(e["orgao_cnpj"]), "Encerramento": _data(e["data_fim_vigencia"]),
+        "Ref. edital": ref_edital(e), "CNPJ": _cnpj(e["orgao_cnpj"]), "Encerramento": _data(e["data_fim_vigencia"])[:10],
         "Link PNCP": link_pncp(e), "Link Portal": e.get("link_sistema_origem") or "",
         "Produto": categoria_catalogo(it["categoria"]), "Item": str(it["numero_item"]),
         "Especificação técnica": it["spec_tr"],
         "Qtde": _num(it["quantidade"]), "Unid.": it.get("unidade_medida") or "",
         "Preço referência do edital": _num(it.get("valor_unitario_estimado")),
+        "CEP de entrega": "CONFERIR",
         "Prazo de entrega exigido": e.get("entrega") or "", "Prazo previsto p/ pagamento": e.get("pagamento") or "",
         "Fornecedor Escolhido": NOME_ESCOLHIDO.get(escolhido, escolhido) if escolhido else "",
     }
@@ -199,19 +200,32 @@ def _letra(i0: int) -> str:
     return s
 
 
-def _escrever(ws, linha1: int, linhas_idx: list[dict[int, object]]) -> None:
-    """Escreve {coluna: valor} a partir da linha `linha1` (1-based), célula a célula agrupadas, RAW."""
-    data = []
+def _escrever(ws, linha1: int, linhas_idx: list[dict[int, object]], como_data: set[int] = frozenset()) -> None:
+    """Escreve {coluna: valor} a partir da linha `linha1` (1-based). RAW (texto fica texto: CNPJ, spec…),
+    exceto as colunas `como_data`, USER_ENTERED pra virar data de verdade (formato da coluna)."""
+    grupos: dict[str, list] = {}
     for k, vals in enumerate(linhas_idx):
         for i, v in vals.items():
-            data.append({"range": f"'{ws.title}'!{_letra(i)}{linha1 + k}", "values": [[v]]})
-    if data:
-        ws.spreadsheet.values_batch_update({"valueInputOption": "RAW", "data": data})
+            modo = "USER_ENTERED" if i in como_data else "RAW"
+            grupos.setdefault(modo, []).append({"range": f"'{ws.title}'!{_letra(i)}{linha1 + k}", "values": [[v]]})
+    for modo, data in grupos.items():
+        ws.spreadsheet.values_batch_update({"valueInputOption": modo, "data": data})
 
 
 def _garantir_linhas(ws, ate: int) -> None:
     if ate > ws.row_count:
         ws.add_rows(ate - ws.row_count + 50)
+
+
+def _copiar_formato(ws, origem1: int, destino1: int, n: int) -> None:
+    """Formatação + validações das 2 últimas linhas (origem1-1, origem1) repetidas nas n linhas novas: mantém o
+    zebrado, formato de data/moeda e listas da linha digitada (o Sheets repete a origem até encher o destino)."""
+    a = max(origem1 - 2, 0)
+    reqs = [{"copyPaste": {
+        "source": {"sheetId": ws.id, "startRowIndex": a, "endRowIndex": origem1},
+        "destination": {"sheetId": ws.id, "startRowIndex": destino1 - 1, "endRowIndex": destino1 - 1 + n},
+        "pasteType": tipo}} for tipo in ("PASTE_FORMAT", "PASTE_DATA_VALIDATION")]
+    ws.spreadsheet.batch_update({"requests": reqs})
 
 
 def _copiar_formulas(ws, origem1: int, destino1: int, n: int, template: list) -> None:
@@ -243,9 +257,12 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
     ult = max(ultima_ocupada(todas), h)
     ini = ult + 2
     _garantir_linhas(ws, ini + len(valores))
-    if formulas and ult > h:
-        _copiar_formulas(ws, ult + 1, ini, len(valores), todas[ult])
-    _escrever(ws, ini, [montar_linha(cab, v) for v in valores])
+    if ult > h:
+        _copiar_formato(ws, ult + 1, ini, len(valores))
+        if formulas:
+            _copiar_formulas(ws, ult + 1, ini, len(valores), todas[ult])
+    datas = {i for i, c in enumerate(cab) if str(c).strip().startswith(("Encerramento", "Data do edital"))}
+    _escrever(ws, ini, [montar_linha(cab, v) for v in valores], datas)
     return ini
 
 
