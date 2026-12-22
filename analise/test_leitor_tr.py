@@ -1,0 +1,154 @@
+"""Testes de leitor_tr.py — funções puras (sem banco, sem Google, sem Claude)."""
+import copy
+
+import pytest
+
+from leitor_tr import Rejeitado, extrair_json, parse_id, pedidos_da_aba, validar
+
+TEXTO = """=== TR.pdf ===
+[TR.pdf p.3]
+5.1 O prazo de entrega será de até 30 (trinta) dias corridos, contados do recebimento da
+Ordem de Fornecimento, em remessa única.
+[TR.pdf p.4]
+8.2 O pagamento será efetuado em até 10 dias úteis após o atesto da nota fiscal.
+9.1 A licitante deverá apresentar atestado de capacidade técnica compatível com o objeto.
+ITEM 3 - NOBREAK 1200VA bivolt automático, 6 tomadas padrão NBR 14136, autonomia mínima 15 min.
+O julgamento será por menor preço por item.
+ANEXO II - MODELO DE PROPOSTA DE PREÇOS
+"""
+
+OK = {
+    "entrega": {"valor": "até 30 dias corridos da Ordem de Fornecimento, remessa única",
+                "trecho": "O prazo de entrega será de até 30 (trinta) dias corridos, contados do recebimento da Ordem",
+                "fonte": "TR.pdf p.3"},
+    "pagamento": {"valor": "até 10 dias úteis após o atesto da nota fiscal",
+                  "trecho": "O pagamento será efetuado em até 10 dias úteis após o atesto", "fonte": "TR.pdf p.4"},
+    "modelo_proposta": {"valor": True, "trecho": "ANEXO II - MODELO DE PROPOSTA DE PREÇOS", "fonte": "TR.pdf p.4"},
+    "habilitacao_flags": [{"rotulo": "⛔ Atestado",
+                           "trecho": "deverá apresentar atestado de capacidade técnica", "fonte": "TR.pdf p.4"}],
+    "itens": [{"numero_item": 3, "julgamento": "item", "numero_lote": None,
+               "trecho_julgamento": "O julgamento será por menor preço por item",
+               "spec_tr": "NOBREAK 1200VA bivolt automático, 6 tomadas NBR 14136, autonomia mínima 15 min",
+               "trecho_spec": "NOBREAK 1200VA bivolt automático, 6 tomadas padrão NBR 14136",
+               "spec_fonte": "TR.pdf p.4 item 3"}],
+}
+
+
+def _r(**mud):
+    r = copy.deepcopy(OK)
+    for k, v in mud.items():
+        r[k] = v
+    return r
+
+
+def test_valida_resposta_completa():
+    d = validar(OK, TEXTO, [3])
+    assert d["entrega"].startswith("até 30 dias")
+    assert d["habilitacao_flags"] == ["⛔ Atestado"]
+    assert d["modelo_proposta"] is True
+    assert d["itens"][3]["julgamento"] == "item" and d["itens"][3]["spec_fonte"] == "TR.pdf p.4 item 3"
+
+
+def test_trecho_com_quebra_de_linha_diferente_passa():
+    # "da\nOrdem" no texto, "da Ordem" no trecho: normalização ignora espaço/quebra
+    assert validar(OK, TEXTO, [3])
+
+
+def test_trecho_inventado_rejeita():
+    r = _r(pagamento={"valor": "30 dias", "trecho": "o pagamento ocorrerá em 30 dias corridos", "fonte": "x"})
+    with pytest.raises(Rejeitado, match="não existe"):
+        validar(r, TEXTO, [3])
+
+
+def test_valor_sem_trecho_rejeita():
+    r = _r(entrega={"valor": "30 dias", "trecho": None, "fonte": None})
+    with pytest.raises(Rejeitado, match="trecho ausente"):
+        validar(r, TEXTO, [3])
+
+
+def test_nulo_vira_tr_nao_informa():
+    r = _r(entrega={"valor": None, "trecho": None, "fonte": None})
+    assert validar(r, TEXTO, [3])["entrega"] == "TR não informa"
+
+
+def test_rotulo_fora_da_lista_rejeita():
+    r = _r(habilitacao_flags=[{"rotulo": "⛔ Balanço", "trecho": "deverá apresentar atestado de capacidade técnica",
+                               "fonte": "x"}])
+    with pytest.raises(Rejeitado, match="fora da lista"):
+        validar(r, TEXTO, [3])
+
+
+def test_campo_extra_rejeita():
+    r = _r(observacao="algo")
+    with pytest.raises(Rejeitado, match="campos"):
+        validar(r, TEXTO, [3])
+
+
+def test_item_faltando_ou_sobrando_rejeita():
+    with pytest.raises(Rejeitado, match="faltam"):
+        validar(OK, TEXTO, [3, 4])
+    with pytest.raises(Rejeitado, match="sobram"):
+        validar(OK, TEXTO, [])
+
+
+def test_spec_sem_fonte_rejeita():
+    it = dict(OK["itens"][0], spec_fonte=None)
+    with pytest.raises(Rejeitado, match="spec_fonte"):
+        validar(_r(itens=[it]), TEXTO, [3])
+
+
+def test_lote_sem_julgamento_por_lote_rejeita():
+    it = dict(OK["itens"][0], numero_lote="1")
+    with pytest.raises(Rejeitado, match="numero_lote"):
+        validar(_r(itens=[it]), TEXTO, [3])
+
+
+def test_julgamento_nulo_nao_exige_trecho():
+    it = dict(OK["itens"][0], julgamento=None, trecho_julgamento=None)
+    assert validar(_r(itens=[it]), TEXTO, [3])["itens"][3]["julgamento"] is None
+
+
+def test_modelo_proposta_nao_booleano_rejeita():
+    r = _r(modelo_proposta={"valor": "sim", "trecho": None, "fonte": None})
+    with pytest.raises(Rejeitado, match="true/false"):
+        validar(r, TEXTO, [3])
+
+
+def test_trecho_curto_demais_rejeita():
+    r = _r(pagamento={"valor": "10 dias", "trecho": "10 dias", "fonte": "x"})
+    with pytest.raises(Rejeitado, match="caracteres"):
+        validar(r, TEXTO, [3])
+
+
+def test_extrair_json_com_cerca_e_texto():
+    assert extrair_json('aqui:\n```json\n{"a": 1}\n```') == {"a": 1}
+    with pytest.raises(Rejeitado):
+        extrair_json("sem json")
+    with pytest.raises(Rejeitado, match="inválido"):
+        extrair_json("{a: 1}")
+
+
+def test_parse_id():
+    assert parse_id("16782211000163-1-000074/2026") == ("16782211000163", 2026, 74)
+    with pytest.raises(ValueError):
+        parse_id("lixo")
+
+
+def test_pedidos_caixinha_ou_decisao_pelo_nome_da_coluna():
+    cab = ["ID", "Edital", "Decisão", "Obs", "▶ Ler TR"]
+    dados = [["A", "", "Ler TR", "", ""],
+             ["B", "", "SIM", "", "TRUE"],
+             ["C", "", "", "", "FALSE"],
+             ["", "", "Ler TR", "", "TRUE"],      # sem ID: ignora
+             ["A", "", "Ler TR", "", "TRUE"],     # repetido: 1 vez só
+             ["D"]]                               # linha curta
+    assert pedidos_da_aba(cab, dados) == ["A", "B"]
+
+
+def test_pedidos_sem_coluna_da_caixinha_usa_so_decisao():
+    assert pedidos_da_aba(["ID", "Decisão"], [["A", "Ler TR"], ["B", "NÃO"]]) == ["A"]
+
+
+def test_julgamento_por_lote_acrescenta_flag():
+    it = dict(OK["itens"][0], julgamento="lote", numero_lote="2")
+    assert validar(_r(itens=[it]), TEXTO, [3])["habilitacao_flags"] == ["⛔ Atestado", "⛔ Lote/global"]

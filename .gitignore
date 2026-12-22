@@ -24,3 +24,6 @@ cotacao_master/debug_*
 
 # resumo de catálogo pro dashboard (sem dado sensível) — ver cotacao_informatica/snapshot_fornecedores.py
 !analise/assets/*.json
+
+# leitor_tr.py: texto/resposta de cada leitura de TR
+analise/.leituras_tr/

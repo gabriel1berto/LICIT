@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""
+leitor_tr.py — Leitura do TR dos editais pedidos na aba "Editais" (spec
+docs/specs/2026-12-16-coletor-informatica-design.md §5 / §5.1). Roda NESTE PC, pelo Agendador do
+Windows; o Claude Code (assinatura do usuário, sem API paga) só lê os documentos e devolve JSON.
+
+Pedido = linha da aba com a caixinha "▶ Ler TR" marcada OU Decisão = "Ler TR", e tr_status =
+'pendente' no banco. Para cada pedido:
+  1. baixa os documentos do PNCP (mesma extração do analisa_edital.py, com marcador de página);
+     sem arquivo -> 'sem TR'; extração insuficiente (CLAUDE.md §7.7) -> 'ilegível'
+  2. `claude -p` sem ferramentas, sem MCP, sem hooks, com ANTHROPIC_API_KEY removida do ambiente
+     (senão a leitura iria pra API paga)
+  3. validador determinístico: schema fechado, rótulo só da lista, itens = itens de interesse, todo
+     valor com trecho que EXISTE no texto extraído. Inválido -> 'rejeitado', nada gravado
+  4. grava editais (flags/entrega/pagamento/modelo_proposta/tr_status='lido') e itens
+     (julgamento/lote/spec_tr/spec_fonte) numa transação
+No fim, se algo mudou, roda o publicar_informatica (atualiza M–P da aba).
+
+Status diferente de 'pendente' não é relido sozinho: use --id para forçar.
+Trabalho de cada leitura (texto, resposta, motivo) fica em analise/.leituras_tr/ (gitignorado).
+
+Uso:
+    python analise/leitor_tr.py                 # processa os pedidos (até --max)
+    python analise/leitor_tr.py --simular       # só lista os pedidos
+    python analise/leitor_tr.py --id 16782211000163-1-000074/2026   # força 1 edital
+Env: DATABASE_URL, PLANILHA_COLETOR_ID (.env); GOOGLE_SA_FILE (padrão: sa-publicar.json na raiz).
+"""
+
+import argparse
+import datetime as dt
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(AQUI)
+sys.path.insert(0, REPO)
+sys.path.insert(0, AQUI)
+
+PASTA = os.path.join(AQUI, ".leituras_tr")
+TRAVA = os.path.join(PASTA, "leitor.lock")
+TRAVA_VELHA_S = 3 * 3600
+PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
+MAX_CHARS = 600_000            # ~150k tokens; acima disso rejeita (não trunca: truncar = null falso)
+TIMEOUT_CLAUDE_S = 20 * 60
+COL_BOTAO, COL_DECISAO = "▶ Ler TR", "Decisão"
+
+ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
+           "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
+JULGAMENTOS = ("item", "lote", "global")
+MIN_TRECHO, MAX_TRECHO = 15, 300
+
+
+class Rejeitado(Exception):
+    """Resposta do Claude fora do contrato — nada é gravado."""
+
+
+# ---- Validador (puro) ----
+
+def _norm(s: str) -> str:
+    """Minúsculas, tudo que não é letra/dígito vira 1 espaço (quebra de linha do PDF não atrapalha)."""
+    return re.sub(r"[\W_]+", " ", s.lower()).strip()
+
+
+def _checa_trecho(trecho, texto_norm: str, onde: str) -> None:
+    if not isinstance(trecho, str) or not trecho.strip():
+        raise Rejeitado(f"{onde}: trecho ausente")
+    t = _norm(trecho)
+    if not (MIN_TRECHO <= len(t) <= MAX_TRECHO + 50):
+        raise Rejeitado(f"{onde}: trecho com {len(t)} caracteres (aceito {MIN_TRECHO}–{MAX_TRECHO})")
+    if t not in texto_norm:
+        raise Rejeitado(f"{onde}: trecho não existe no documento: {trecho[:80]!r}")
+
+
+def _chaves(obj, esperadas: set, onde: str) -> None:
+    if not isinstance(obj, dict):
+        raise Rejeitado(f"{onde}: esperado objeto")
+    if set(obj) != esperadas:
+        raise Rejeitado(f"{onde}: campos {sorted(obj)} ≠ {sorted(esperadas)}")
+
+
+def _texto_opc(v, onde: str):
+    if v is not None and (not isinstance(v, str) or not v.strip()):
+        raise Rejeitado(f"{onde}: esperado texto ou null")
+    return v.strip() if v else None
+
+
+def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
+    """Confere a resposta contra o contrato do prompt e devolve os dados prontos pra gravar."""
+    tn = _norm(texto)
+    _chaves(resp, {"entrega", "pagamento", "modelo_proposta", "habilitacao_flags", "itens"}, "raiz")
+
+    campos = {}
+    for c in ("entrega", "pagamento"):
+        o = resp[c]
+        _chaves(o, {"valor", "trecho", "fonte"}, c)
+        valor = _texto_opc(o["valor"], f"{c}.valor")
+        if valor:
+            _checa_trecho(o["trecho"], tn, c)
+        campos[c] = valor or "TR não informa"
+
+    mp = resp["modelo_proposta"]
+    _chaves(mp, {"valor", "trecho", "fonte"}, "modelo_proposta")
+    if not isinstance(mp["valor"], bool):
+        raise Rejeitado("modelo_proposta.valor: esperado true/false")
+    if mp["valor"]:
+        _checa_trecho(mp["trecho"], tn, "modelo_proposta")
+    campos["modelo_proposta"] = mp["valor"]
+
+    if not isinstance(resp["habilitacao_flags"], list):
+        raise Rejeitado("habilitacao_flags: esperado lista")
+    flags = []
+    for i, f in enumerate(resp["habilitacao_flags"]):
+        _chaves(f, {"rotulo", "trecho", "fonte"}, f"habilitacao_flags[{i}]")
+        if f["rotulo"] not in ROTULOS:
+            raise Rejeitado(f"habilitacao_flags[{i}]: rótulo fora da lista: {f['rotulo']!r}")
+        _checa_trecho(f["trecho"], tn, f"habilitacao_flags[{i}]")
+        if f["rotulo"] not in flags:
+            flags.append(f["rotulo"])
+    campos["habilitacao_flags"] = flags
+
+    if not isinstance(resp["itens"], list):
+        raise Rejeitado("itens: esperado lista")
+    itens = {}
+    for k, it in enumerate(resp["itens"]):
+        onde = f"itens[{k}]"
+        _chaves(it, {"numero_item", "julgamento", "numero_lote", "trecho_julgamento",
+                     "spec_tr", "trecho_spec", "spec_fonte"}, onde)
+        n = it["numero_item"]
+        if not isinstance(n, int) or isinstance(n, bool):
+            raise Rejeitado(f"{onde}: numero_item não é inteiro")
+        if n in itens:
+            raise Rejeitado(f"{onde}: item {n} repetido")
+        julg = it["julgamento"]
+        if julg is not None:
+            if julg not in JULGAMENTOS:
+                raise Rejeitado(f"{onde}: julgamento {julg!r} fora de {JULGAMENTOS}")
+            _checa_trecho(it["trecho_julgamento"], tn, f"{onde}.julgamento")
+        lote = _texto_opc(it["numero_lote"], f"{onde}.numero_lote")
+        if lote and julg != "lote":
+            raise Rejeitado(f"{onde}: numero_lote sem julgamento por lote")
+        spec = _texto_opc(it["spec_tr"], f"{onde}.spec_tr")
+        fonte = _texto_opc(it["spec_fonte"], f"{onde}.spec_fonte")
+        if spec:
+            if not fonte:
+                raise Rejeitado(f"{onde}: spec_tr sem spec_fonte")
+            _checa_trecho(it["trecho_spec"], tn, f"{onde}.spec")
+        itens[n] = {"julgamento": julg, "numero_lote": lote, "spec_tr": spec,
+                    "spec_fonte": fonte if spec else "TR não informa"}
+    faltam, sobram = set(itens_interesse) - set(itens), set(itens) - set(itens_interesse)
+    if faltam or sobram:
+        raise Rejeitado(f"itens: faltam {sorted(faltam)}, sobram {sorted(sobram)}")
+    campos["itens"] = itens
+    # Item de interesse por lote/global sempre aponta ⛔ Lote/global (spec §4.1), mesmo se o Claude esquecer.
+    if any(x["julgamento"] in ("lote", "global") for x in itens.values()) and "⛔ Lote/global" not in flags:
+        flags.append("⛔ Lote/global")
+    return campos
+
+
+def extrair_json(saida: str):
+    """Objeto JSON da resposta (tolera cerca ```json e texto em volta)."""
+    i, j = saida.find("{"), saida.rfind("}")
+    if i < 0 or j <= i:
+        raise Rejeitado("resposta sem JSON")
+    try:
+        return json.loads(saida[i:j + 1])
+    except json.JSONDecodeError as e:
+        raise Rejeitado(f"JSON inválido: {e}")
+
+
+def parse_id(id_: str) -> tuple[str, int, int]:
+    """'16782211000163-1-000074/2026' -> ('16782211000163', 2026, 74)."""
+    m = re.fullmatch(r"(\d{14})-\d+-(\d+)/(\d{4})", id_.strip())
+    if not m:
+        raise ValueError(f"ID fora do padrão: {id_!r}")
+    return m.group(1), int(m.group(3)), int(m.group(2))
+
+
+def pedidos_da_aba(cabecalho: list, dados: list[list]) -> list[str]:
+    """IDs das linhas com a caixinha marcada ou Decisão = 'Ler TR' (coluna achada pelo nome)."""
+    pos = {str(c).strip(): i for i, c in reversed(list(enumerate(cabecalho)))}
+    i_id, i_bt, i_dec = pos.get("ID"), pos.get(COL_BOTAO), pos.get(COL_DECISAO)
+    if i_id is None:
+        return []
+    ids = []
+    for r in dados:
+        cel = lambda i: str(r[i]).strip() if i is not None and i < len(r) else ""  # noqa: E731
+        if cel(i_id) and (cel(i_bt).upper() == "TRUE" or cel(i_dec) == "Ler TR"):
+            ids.append(cel(i_id))
+    return list(dict.fromkeys(ids))
+
+
+# ---- Documentos ----
+
+def _extrair_pdf_paginado(nome: str, content: bytes) -> tuple[bool, str]:
+    """Igual ao _extrair_pdf do analisa_edital, mas marca cada página ([arquivo p.N]) pra citação."""
+    import pdfplumber
+    try:
+        partes = []
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            tabelas = "relacao" in nome.lower() or "itens" in nome.lower()
+            for k, pg in enumerate(pdf.pages, 1):
+                linhas = [f"[{nome} p.{k}]"]
+                if tabelas:
+                    for tbl in pg.extract_tables():
+                        for row in tbl:
+                            cel = [c.strip() if c else "" for c in row]
+                            if any(cel):
+                                linhas.append(" | ".join(cel))
+                t = pg.extract_text()
+                if t:
+                    linhas.append(t)
+                partes.append("\n".join(linhas))
+        texto = "\n".join(partes)
+    except Exception as e:
+        return False, f"=== {nome} — erro na extração: {e} ==="
+    ok = len(re.sub(r"\[[^\]]* p\.\d+\]", "", texto).strip()) > 20
+    return ok, f"=== {nome} ===\n" + texto
+
+
+def baixar(id_: str) -> str:
+    """Texto de todos os documentos do edital. Levanta SemTR / ExtracaoInsuficiente."""
+    import analisa_edital as A
+    A._extrair_pdf = _extrair_pdf_paginado   # _extrair_arquivo resolve o nome na hora da chamada
+    cnpj, ano, seq = parse_id(id_)
+    if not A.pncp_get(f"{cnpj}/compras/{ano}/{seq:06d}/arquivos"):
+        raise SemTR("PNCP não tem arquivo para o edital")
+    texto, _, _ = A.baixar_documentos(cnpj, ano, seq)
+    return texto
+
+
+class SemTR(Exception):
+    pass
+
+
+# ---- Claude ----
+
+def claude_exe() -> str:
+    exe = os.path.join(os.environ.get("APPDATA", ""), "npm", "node_modules", "@anthropic-ai",
+                       "claude-code", "bin", "claude.exe")
+    if not os.path.exists(exe):
+        raise RuntimeError(f"claude.exe não encontrado em {exe}")
+    return exe
+
+
+def chamar_claude(entrada: str) -> str:
+    # Sem ANTHROPIC_API_KEY: o Claude Code usa a assinatura (OAuth). Com ela, cobraria na API.
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    cmd = [claude_exe(), "-p", "--tools", "", "--no-session-persistence", "--strict-mcp-config",
+           "--settings", json.dumps({"disableAllHooks": True}), "--output-format", "json"]
+    r = subprocess.run(cmd, input=entrada, capture_output=True, text=True, encoding="utf-8",
+                       env=env, timeout=TIMEOUT_CLAUDE_S, cwd=PASTA)
+    if r.returncode != 0:
+        raise RuntimeError(f"claude rc={r.returncode}: {(r.stderr or r.stdout)[:500]}")
+    env_json = json.loads(r.stdout)
+    if env_json.get("is_error"):
+        raise RuntimeError(f"claude erro: {str(env_json.get('result'))[:500]}")
+    return env_json.get("result") or ""
+
+
+def montar_entrada(edital: dict, itens: list[dict], texto: str) -> str:
+    prompt = open(PROMPT, encoding="utf-8").read()
+    lista = "\n".join(f"- numero_item {x['numero_item']}: {x['categoria']} · {x['quantidade']} "
+                      f"{x['unidade_medida'] or ''} · PNCP: {x['descricao']}" for x in itens)
+    return (f"{prompt}\n\n## Edital\n{edital['numero_controle_pncp']} — {edital['orgao_nome']} "
+            f"({edital['municipio_nome']}/{edital['uf']}) · {edital['modalidade_licitacao_nome']}\n"
+            f"Objeto (PNCP): {edital['descricao'] or edital['titulo']}\n\n"
+            f"## Itens de interesse (lista do PNCP)\n{lista}\n\n## Documentos\n{texto}")
+
+
+# ---- Banco ----
+
+def _con():
+    import psycopg2
+    return psycopg2.connect(os.environ["DATABASE_URL"])
+
+
+def carregar(cur, id_: str):
+    cur.execute("SELECT numero_controle_pncp, orgao_nome, municipio_nome, uf, modalidade_licitacao_nome, "
+                "titulo, descricao, tr_status FROM informatica.editais WHERE numero_controle_pncp = %s", (id_,))
+    r = cur.fetchone()
+    if not r:
+        return None, []
+    edital = dict(zip([d[0] for d in cur.description], r))
+    cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, descricao FROM informatica.itens "
+                "WHERE numero_controle_pncp = %s AND categoria IS NOT NULL ORDER BY numero_item", (id_,))
+    itens = [dict(zip([d[0] for d in cur.description], x)) for x in cur.fetchall()]
+    return edital, itens
+
+
+def marcar_status(con, id_: str, status: str) -> None:
+    with con.cursor() as cur:
+        cur.execute("UPDATE informatica.editais SET tr_status = %s, tr_lido_em = now() "
+                    "WHERE numero_controle_pncp = %s", (status, id_))
+    con.commit()
+
+
+def gravar(con, id_: str, d: dict) -> None:
+    with con.cursor() as cur:
+        cur.execute("""UPDATE informatica.editais SET habilitacao_flags = %s, entrega = %s, pagamento = %s,
+                       modelo_proposta = %s, tr_status = 'lido', tr_lido_em = now()
+                       WHERE numero_controle_pncp = %s""",
+                    (d["habilitacao_flags"], d["entrega"], d["pagamento"], d["modelo_proposta"], id_))
+        for n, it in d["itens"].items():
+            cur.execute("""UPDATE informatica.itens SET julgamento = %s, numero_lote = %s, spec_tr = %s,
+                           spec_fonte = %s WHERE numero_controle_pncp = %s AND numero_item = %s""",
+                        (it["julgamento"], it["numero_lote"], it["spec_tr"], it["spec_fonte"], id_, n))
+    con.commit()
+
+
+# ---- Orquestração ----
+
+def _pasta_edital(id_: str) -> str:
+    p = os.path.join(PASTA, re.sub(r"[^\w-]", "_", id_))
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _salvar(pasta: str, nome: str, conteudo: str) -> None:
+    with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
+        f.write(conteudo)
+
+
+def log(msg: str) -> None:
+    linha = f"{dt.datetime.now():%d/%m %H:%M:%S} {msg}"
+    print(linha, flush=True)
+    with open(os.path.join(PASTA, "log.txt"), "a", encoding="utf-8") as f:
+        f.write(linha + "\n")
+
+
+def ler_um(con, id_: str) -> str:
+    """Processa 1 edital; devolve o status final gravado."""
+    import analisa_edital as A
+    pasta = _pasta_edital(id_)
+    with con.cursor() as cur:
+        edital, itens = carregar(cur, id_)
+    if not edital:
+        log(f"{id_}: não está no banco — ignorado")
+        return "ausente"
+    if not itens:
+        log(f"{id_}: sem item de interesse — ignorado")
+        return "ausente"
+    try:
+        texto = baixar(id_)
+    except SemTR as e:
+        marcar_status(con, id_, "sem TR")
+        _salvar(pasta, "motivo.txt", str(e))
+        log(f"{id_}: sem TR")
+        return "sem TR"
+    except A.ExtracaoInsuficiente as e:
+        marcar_status(con, id_, "ilegível")
+        _salvar(pasta, "motivo.txt", str(e))
+        log(f"{id_}: ilegível — {e}")
+        return "ilegível"
+    _salvar(pasta, "texto.txt", texto)
+    if len(texto) > MAX_CHARS:
+        marcar_status(con, id_, "rejeitado")
+        _salvar(pasta, "motivo.txt", f"documentos com {len(texto)} caracteres (máx {MAX_CHARS})")
+        log(f"{id_}: rejeitado — documentos grandes demais ({len(texto)} chars)")
+        return "rejeitado"
+    t0 = time.time()
+    saida = chamar_claude(montar_entrada(edital, itens, texto))
+    _salvar(pasta, "resposta.txt", saida)
+    try:
+        dados = validar(extrair_json(saida), texto, [x["numero_item"] for x in itens])
+    except Rejeitado as e:
+        marcar_status(con, id_, "rejeitado")
+        _salvar(pasta, "motivo.txt", str(e))
+        log(f"{id_}: rejeitado — {e}")
+        return "rejeitado"
+    gravar(con, id_, dados)
+    log(f"{id_}: lido em {time.time() - t0:.0f}s — flags {dados['habilitacao_flags']}, "
+        f"{sum(1 for x in dados['itens'].values() if x['spec_tr'])}/{len(itens)} itens com spec")
+    return "lido"
+
+
+def _travar() -> bool:
+    os.makedirs(PASTA, exist_ok=True)
+    if os.path.exists(TRAVA) and time.time() - os.path.getmtime(TRAVA) > TRAVA_VELHA_S:
+        os.remove(TRAVA)
+    try:
+        os.close(os.open(TRAVA, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:
+        return False
+
+
+def main():
+    os.makedirs(PASTA, exist_ok=True)
+    if sys.stdout is None:   # pythonw.exe (Agendador, sem janela): saída vai pra arquivo
+        sys.stdout = sys.stderr = open(os.path.join(PASTA, "saida.txt"), "a", encoding="utf-8")
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(REPO, ".env"))
+    os.environ.setdefault("GOOGLE_SA_FILE", os.path.join(REPO, "sa-publicar.json"))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--simular", action="store_true", help="só lista os pedidos")
+    ap.add_argument("--id", help="força a leitura deste edital (qualquer tr_status)")
+    ap.add_argument("--max", type=int, default=3, help="máximo de editais por rodada")
+    args = ap.parse_args()
+
+    if not _travar():
+        print("outra rodada em andamento — saindo", flush=True)
+        return
+    try:
+        import publicar_informatica as P
+        con = _con()
+        try:
+            if args.id:
+                ids = [args.id]
+            else:
+                ws = P.abrir_planilha().worksheet(P.ABA)
+                todas = ws.get_all_values()
+                pedidos = pedidos_da_aba(todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else [],
+                                         todas[P.LINHA_CABECALHO:])
+                with con.cursor() as cur:
+                    cur.execute("SELECT numero_controle_pncp FROM informatica.editais "
+                                "WHERE numero_controle_pncp = ANY(%s) AND tr_status = 'pendente'", (pedidos,))
+                    pendentes = {r[0] for r in cur.fetchall()}
+                ids = [i for i in pedidos if i in pendentes]
+                print(f"{len(pedidos)} pedido(s) na aba, {len(ids)} pendente(s)", flush=True)
+            if args.simular:
+                print("\n".join(ids), flush=True)
+                return
+            mudou = 0
+            for id_ in ids[:args.max]:
+                try:
+                    if ler_um(con, id_) != "ausente":
+                        mudou += 1
+                except Exception as e:   # erro de infraestrutura: fica 'pendente', tenta na próxima rodada
+                    con.rollback()
+                    log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
+            if mudou:
+                P.publicar()
+        finally:
+            con.close()
+    finally:
+        os.remove(TRAVA)
+
+
+if __name__ == "__main__":
+    main()

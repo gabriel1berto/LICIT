@@ -689,6 +689,31 @@ compartilhada com o e-mail da conta (Editor).
 - Escrita em 2 lotes: `Edital` (fórmula HYPERLINK com `;`, exige planilha em locale pt_BR) vai USER_ENTERED; as outras colunas vão RAW (CNPJ/UASG/Encerra ficam texto — sem perder zero à esquerda nem virar data).
 - `--simular` só lê: se a aba não existe, avisa quantos editais entrariam; nada é criado nem escrito.
 - A grade cresce sozinha (`add_rows`) quando o plano passa da última linha.
+- Coluna **▶ Ler TR** (caixinha, depois de Obs, 22/dez/2026) é do usuário: o robô nunca escreve nela.
+- Habilitação mostra o aviso da leitura do TR quando ela não terminou em "lido": `⚠️ TR ilegível — conferir`,
+  `⚠️ sem TR no PNCP — pedir ao órgão`, `⚠️ leitura rejeitada — conferir`.
+
+## Leitura do TR (`leitor_tr.py`, 22/dez/2026)
+
+Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Leitor de TR`
+(`pythonw -I analise\leitor_tr.py`, a cada 30 min; não sobrepõe rodadas — trava em `.leituras_tr/leitor.lock`).
+- **Pedido:** linha da aba Editais com a caixinha **▶ Ler TR** marcada **ou** Decisão = "Ler TR", e
+  `tr_status = 'pendente'` no banco. Até 3 editais por rodada (`--max`).
+- **Fluxo:** baixa os documentos do PNCP (extração do `analisa_edital.py`, com marcador `[arquivo p.N]`) →
+  `claude -p` (prompt em `leitor_tr_prompt.md`) → validador → grava `editais`/`itens` → roda o publicar.
+- **Custo:** usa a assinatura do Claude, não a API. O script remove `ANTHROPIC_API_KEY` do ambiente do
+  `claude` (com ela, cobraria na API) e chama sem ferramentas, sem MCP e sem hooks. Não usar `--bare`
+  (só autentica por API key). Cada leitura consome do limite de uso da assinatura.
+- **Validador (nada parcial):** campos exatos do schema; rótulo só da lista fechada; um objeto por item de
+  interesse; todo valor preenchido com `trecho` literal (15–300 caracteres) que **existe** no texto extraído
+  (comparação sem caixa/pontuação/quebra de linha). Falhou → `tr_status = 'rejeitado'`, nada gravado.
+  Item por lote/global acrescenta `⛔ Lote/global` sozinho.
+- **Status:** sem arquivo no PNCP → `sem TR`; extração insuficiente (CLAUDE.md §7.7) → `ilegível`;
+  documentos acima de 600 mil caracteres → `rejeitado` (não trunca). Erro de rede/Claude → fica `pendente`,
+  tenta na próxima rodada. Status ≠ `pendente` não é relido sozinho: `python analise/leitor_tr.py --id <ID>`.
+- Texto, resposta e motivo de cada leitura: `analise/.leituras_tr/<ID>/` (gitignorado); `log.txt` e
+  `saida.txt` na mesma pasta. `--simular` só lista os pedidos.
+- Env local: `DATABASE_URL` e `PLANILHA_COLETOR_ID` no `.env`; `GOOGLE_SA_FILE` padrão `sa-publicar.json`.
 
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)
 
