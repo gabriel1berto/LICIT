@@ -31,7 +31,7 @@ sys.path.insert(0, AQUI)
 # fornecedor -> (arquivo do catálogo, aba na planilha mestre)
 FORNECEDORES = [("GET", "get", "Cotação - GET"), ("TS Shara", "tsshara", "Cotação - TS Shara"),
                 ("Mazer", "mazer", "Cotação - Mazer"), ("Hayamax", "hayamax", "Cotação - Hayamax"),
-                ("Oderço", "oderco", "Cotação - Oderço")]
+                ("Oderço", "oderco", "Cotação - Oderço"), ("Concórdia", "concordia", "Cotação - Concórdia")]
 ABA_COTACAO = "Cotação"
 # categoria do radar (filtro_informatica) -> categoria dos catálogos/criterios
 CAT_CATALOGO = {"SSD": "Armazenamento", "RAM": "Armazenamento", "Pen drive": "Armazenamento",
@@ -266,11 +266,42 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
             _copiar_formulas(ws, ult + 1, ini, len(valores), todas[ult])
     datas = {i for i, c in enumerate(cab) if str(c).strip().startswith(("Encerramento", "Data do edital"))}
     _escrever(ws, ini, [montar_linha(cab, v) for v in valores], datas)
+    if formulas:   # Cotação: fórmulas fixas por cima das copiadas (USER_ENTERED, pra virar fórmula)
+        _escrever(ws, ini, [formulas_fixas(cab, ini + k) for k in range(len(valores))],
+                  set(range(len(cab))))
     ajustar_formato(ws, cab, ini, len(valores))
     return ini
 
 
 FMT_DATA = {"type": "DATE", "pattern": "dd/mm/yyyy"}
+
+# Fórmulas que o robô escreve em toda linha nova da Cotação (não dependem da linha de cima, que pode não ter):
+# bloco Concórdia (mesmo molde do Hayamax: flag J, preço K, sugestão I da aba do fornecedor) e COGS com Concórdia.
+_LINK = ('=LET(x;IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$I:$I;"");"");u;IFERROR(REGEXEXTRACT(x;'
+         '"https?://\\S+");"");IF(u="";x;HYPERLINK(u;TRIM(REGEXREPLACE(x;"\\s*-\\s*https?://\\S+";"")))))')
+
+
+def formulas_fixas(cab: list, n: int) -> dict[int, str]:
+    """{coluna: fórmula} pra linha n (1-based) da Cotação. Colunas achadas pelo cabeçalho; R$/Link = as 2 seguintes."""
+    nomes = [str(c).strip() for c in cab]
+    out = {}
+    if "Concórdia" in nomes:
+        i = nomes.index("Concórdia")
+        aba = "Cotação - Concórdia"
+        out[i] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$J:$J;"");"")'
+        out[i + 1] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$K:$K;"");"")'
+        out[i + 2] = _LINK.format(n=n, aba=aba)
+    col = {nm: k for k, nm in reversed(list(enumerate(nomes)))}
+    precos = {"Mazer": "Mazer", "Get": "GET", "TS": "TS", "Oderço": "Oderco", "Hayamax": "Hayamax / Hynix",
+              "Multilaser": "Multilaser", "Coletek": "Coletek", "Concórdia": "Concórdia"}
+    if "COGS UN (R$)" in col and "Fornecedor Escolhido" in col and all(v in col for v in precos.values()):
+        dg = _letra(col["Fornecedor Escolhido"]) + str(n)
+        # Whale não tem colunas na Cotação: preço direto da aba dela (igual à fórmula da planilha)
+        f = (f"IF({dg}=\"Whale\";IFERROR(XLOOKUP($I{n};'Cotação - Whale'!$D:$D;'Cotação - Whale'!$K:$K;\"\");\"\");\"\")")
+        for nome, cab_forn in reversed(list(precos.items())):
+            f = f'IF({dg}="{nome}";{_letra(col[cab_forn] + 1)}{n};{f})'   # R$ = coluna logo após o nome
+        out[col["COGS UN (R$)"]] = f'=IF({dg}="";"";{f})'
+    return out
 
 
 def ajustar_formato(ws, cab: list, ini: int, n: int) -> None:

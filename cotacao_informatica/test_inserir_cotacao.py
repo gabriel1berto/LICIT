@@ -98,3 +98,18 @@ def test_texto_u1_lista_ok_problemas_e_preco_velho():
     assert t.startswith("cotação 22/12 12:10 · 2 edital(is) cotado(s) · 1 sem TR lido")
     assert "✅ GET (sem preço no site), Hayamax" in t
     assert "⚠️ TS Shara: APIError: 403; Mazer: preço de 17/12" in t
+
+
+def test_formulas_fixas_concordia_e_cogs():
+    from inserir_cotacao import formulas_fixas
+    cab = (["Ref. edital"] + [""] * 7 + ["Especificação técnica"] + [""] * 77
+           + ["GET", "R$", "Link", "TS", "R$", "Link", "Mazer", "R$", "Link", "Oderco", "R$", "Link",
+              "Hayamax / Hynix", "R$", "Link", "Multilaser", "R$", "Link", "Coletek", "R$", "Link",
+              "Concórdia", "R$", "Link", "Fornecedor Escolhido", "COGS UN (R$)"])
+    f = formulas_fixas(cab, 600)
+    i = cab.index("Concórdia")
+    assert f[i] == "=IFERROR(XLOOKUP($I600;'Cotação - Concórdia'!$D:$D;'Cotação - Concórdia'!$J:$J;\"\");\"\")"
+    assert "'Cotação - Concórdia'!$K:$K" in f[i + 1] and "HYPERLINK" in f[i + 2]
+    cogs = f[cab.index("COGS UN (R$)")]
+    assert cogs.startswith('=IF(DG600="";"";IF(DG600="Mazer";')
+    assert 'IF(DG600="Concórdia";DE600;IF(DG600="Whale";' in cogs and 'IF(DG600="Get";CJ600' in cogs
