@@ -22,6 +22,7 @@ GRUPOS = {
     "SSD": "Armazenamento", "MEM": "Armazenamento", "PEN": "Armazenamento", "CME": "Armazenamento",
     "PRJ": "Projetor", "FON": "Headset/Fone", "SOM": "Caixa de som", "UDA": "Computador",
     "UDI": "Computador", "TBL": "Tablet",
+    "TEL": "Headset/Fone", "WEB": "Webcam", "CAB": "Cabo/Adaptador", "RDT": "Rede", "APJ": "Projetor",
 }
 
 

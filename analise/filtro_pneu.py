@@ -79,7 +79,16 @@ RE_CAMARA_GENERICA = re.compile(rf"^\s*{RE_PREFIXO_IGNORAR}c[âa]maras?\b", re.I
 # ("câmaras") na mesma rodada, então essa exclusão precisa cobrir o plural também
 # ("câmaras refrigeradas"/"câmaras municipais"), senão reabre o mesmo bug do
 # freezer de laboratório/câmara municipal só que na forma plural.
-RE_CAMARA_NAO_PNEU = re.compile(r"c[âa]maras?\s+(refrigerad|fria\b|frigor[íi]fic|municipal|de\s+v[íi]deo|escura)", re.IGNORECASE)
+# achado 04/ago/26 (card Notion "Fazenda Rio Grande-PR", edital de emenda parlamentar
+# de saúde marcado por engano como pneu): "Câmara Conservação... conservação de
+# vacina..." é geladeira/frigobar de vacina — mesma classe do bug de câmara
+# refrigerada/frigorífica, palavra diferente ("conservação"). "voltagem: 127/220"
+# bate RE_MEDIDA_AMPLA por coincidência, igual o precedente já documentado.
+RE_CAMARA_NAO_PNEU = re.compile(
+    r"c[âa]maras?\s+(refrigerad|fria\b|frigor[íi]fic|municipal|de\s+v[íi]deo|escura|"
+    r"(de\s+)?conserva[çc][ãa]o)",
+    re.IGNORECASE,
+)
 RE_MEDIDA_AMPLA = re.compile(r"\d{2,5}[.,]?\d?\s*[-/xX]\s*\d{2,3}([.,]\d)?\b")
 # aceita barra opcional antes do R ("215/75/R17.5") e sufixo de letra colado no aro
 # ("R14C" — C de comercial/reforçado, sem espaço antes) — os 2 vistos em catálogo real.

@@ -27,3 +27,7 @@ cotacao_master/debug_*
 
 # leitor_tr.py: texto/resposta de cada leitura de TR
 analise/.leituras_tr/
+# perfil de navegador com sessão logada da Mazer (precos_mazer.py)
+cotacao_informatica/.mazer_profile/
+cotacao_informatica/.hayamax_profile/
+cotacao_informatica/.concordia_profile/

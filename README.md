@@ -334,7 +334,7 @@ refrigerada/frigorífica" (ver Anexo, achado anterior), só que com a palavra
 72 itens — nenhum pneu de verdade, o card só existia por causa desse item 9).
 
 **Rodada 14/ago/2026 (validação cruzada com extração nacional independente,
-market-scan-2026 — bulk download sem keyword, ver projeto irmão) — 1 bug achado,
+market-scan-2026 — bulk download sem keyword, ver projeto irmão em CLAUDE.md §2) — 1 bug achado,
 NÃO corrigido (decisão explícita do usuário, "a margem de erro está ótima, não
 vamos mexer"):**
 
@@ -722,9 +722,15 @@ Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Lei
 |---|---|
 | `catalogo_get.py` | GET: lista de SKUs embutida no portal do revendedor (`app.ibyte.com.br/get-catalog/`, sem preço) + tabela "ESPECIFICAÇÕES TÉCNICAS" de cada SKU |
 | `catalogo_tsshara.py` | TS Shara: API WordPress `/wp-json/wp/v2/product` + ficha de cada nobreak/estabilizador |
-| `catalogo_mazer.py` | Mazer Distribuidora: categorias paginadas (`?&pagina=N`) + bloco "Atributos" de cada produto (preço só logado — não coleta) |
-| `criterios.py` | Lê os critérios do item (CATMAT ou texto livre) e da ficha, compara um a um: OK / FALHA / ? (ficha não informa → vendedor confirma; nunca vira "atende") |
-| `casar.py <spreadsheet_id>` | Lê a aba "Cotação" da planilha, escolhe o melhor produto de cada fornecedor por item e escreve as abas "Cotação - GET/TS Shara/Mazer" |
+| `catalogo_mazer.py` | Mazer Distribuidora: categorias paginadas (`?&pagina=N`) + bloco "Atributos" de cada produto (preço vem do `precos_mazer.py`). **Usar `--sitemap`** (14/dez/2026): lista pelo `/sitemap_produtos.xml` e coleta ficha + preço logado c/ST numa passada (~25 min, 4 em paralelo, precisa da sessão do `precos_mazer.py --login`). As listagens de categoria cobriam só 39% dos produtos das nossas linhas; o vendedor achou SSD/RAM/mouse mais baratos fora do catálogo. Sitemap 14/dez: 1.879 produtos, 452 com preço (resto esgotado) |
+| `precos_mazer.py [--login] [--links lista.txt]` | Preço **logado** da Mazer (13/dez/2026): "Preço c/ST" da página do produto, menor entre os CDs com estoque > 0; esgotado = `preco: null`. Grava `preco`/`estoque`/`precos_cd`/`preco_data` no `catalogo_mazer.json` (preço varia por CD: até 21%, média 3,3%). Coleta por HTTP direto com os cookies da sessão, 4 em paralelo (~90 págs/min, 2× o navegador, preço idêntico — benchmark 13/dez/2026). Sessão = `cotacao_informatica/.mazer_profile/sessao.json` (gitignorado; o cookie de login da Mazer é de sessão e some ao fechar o navegador, por isso é salvo via `storage_state`): `--login` abre o Google Chrome, login humano, sem senha em arquivo; sessão expirada no servidor → script para e pede `--login` |
+| `precos_hayamax.py [--login\|--explorar]` | Hayamax B2B (loja.hayamax.com.br, 13/dez/2026): vitrine montada por JS, então abre as categorias de `CATEGORIAS` num Chrome logado (Playwright) e lê os cards — nome, código, preço, CDs com "Disponível" (PR/ES/HYX). Categoria do filtro sai do nome (`categoria_nome`). Grava `dados/catalogo_hayamax.json` (preço = null se nenhum CD disponível). Sessão: `.hayamax_profile/sessao.json` (gitignorado), login humano via `--login`. Nome com "5+" = possível preço por faixa de quantidade — conferir |
+| `catalogo_whale.py` | Whale Electronics (headset WH1–WH4, webcam WW1–WW5; site Wix, **sem preço** — cotação por contato, igual GET). Ficha técnica do texto de cada página |
+| `catalogo_crenergia.py` | CR Energia (fabricante, Caxias do Sul/RS — marca que mais vence em nobreak/estabilizador): linhas nobreak senoidal/interativo e estabilizador monofásico, ficha em texto por modelo (KSB/KNBE/KEE/KCEI). **Sem preço** no site — orçamento por vendas@crenergia.com.br |
+| `catalogo_jbr.py` | JBR Energy: sem portal de revenda localizado; preço de **varejo** da KaBuM (JSON `__NEXT_DATA__` da busca), só referência. Linha Guard é monovolt — fraca p/ itens que pedem entrada bivolt |
+| `criterios.py` | Lê os critérios da **spec do TR** (texto livre; padrão CATMAT ainda aceito) e da ficha, compara um a um: OK / FALHA / ? (ficha não informa → vendedor confirma; nunca vira "atende"). Número pedido é mínimo, sem tolerância. Desde 13/dez/2026, produto sem ficha (só nome: Oderço/Multilaser) tem tensão de entrada/saída lida do nome ("bivolt / 115v", "127v/127v"), item "bivolt" sem rótulo "entrada" é checado, e reprovam teclado numérico p/ teclado comum, RAM de servidor (ECC/RDIMM) p/ item desktop e SSD avulso p/ item "com case externo"; spec curta "RAM DDR4…" passou a ser reconhecida como RAM; auditoria 13/dez/2026 (amostra manual de 40 reprovações + 25 escolhidos) acrescentou: velocidade de pen drive checada, Bluetooth exigido no teclado/mouse, USB-C/dock e câmera integrada no monitor (USB-C em lista de alternativas não é exigido), monitor > 1,5× o tamanho pedido reprova, painel/ângulo/luz azul do monitor (15/dez/2026, após desclassificação real em Osasco — SKUL TN 160°/120° p/ TR "WVA ou equivalente, 178°, redução de luz azul"): painel lido só do nome + valores da ficha (a chave Mazer "Tecnologia de Tela IPS/WVA" fazia todo monitor passar em IPS), "IPS, VA ou equivalente"/"WVA" aceita IPS/VA/PLS/ADS e reprova TN, ângulo lido com ou sem rótulo (par H/V, meia-abertura 89/89 = 178°), luz azul sem menção na ficha = dúvida, headset USB x P2/P3 nos dois sentidos, "On-Die ECC" do DDR5 não libera memória de servidor, campo "entrada" do nobreak não engole a "saída" (`test_criterios_nome.py`). Desde 23/nov/2026 também confere tipo (pen drive/SSD/RAM), memória desktop x notebook, leitura/gravação MB/s, TLC/TBW, DPI, botões, teclado ampliado, VGA, tempo de resposta, autonomia, garantia (meses e on-site), WUXGA, brilho, Windows Pro, GPU dedicada, S Pen e bateria de tablet |
+| `casar.py <spreadsheet_id> [--aba Cotação]` | Lê a aba de cotação (cabeçalho achado pela coluna "Ref. edital…"), escolhe o melhor produto de cada fornecedor por item e escreve as abas "Cotação - GET/TS Shara/Mazer". **Busca em 2 etapas** (`duas_etapas()`, 13/dez/2026, também usada pelo `escolher()` das abas Oderço/Multilaser/Mazer da rodada): 1) só produtos que atendem (0 falha); 2) entre eles o mais barato, ✅ antes de ⚠️ — dúvida **leve** (cor, garantia, conector de mouse/teclado sem fio, ABNT2) conta como ✅ no desempate (`DUVIDA_LEVE`). Só vale com preço no catálogo (Mazer via `precos_mazer.py`, Oderço, Multilaser); GET/TS sem preço seguem a ordem por aderência à spec. A spec do casamento é **só** a coluna "Especificação técnica (TR do edital)": sem essa coluna o script para; TR vazio, ilegível ou que remete a anexo não publicado vira "🚩 SEM TR — não cotar" (vermelho) e não é casado |
+| `test_criterios_tr.py` | Regressão contra a conferência manual de 23/nov/2026 (48 casos GET + Mazer, `test_dados/`) + red flag de TR. Antes do fix: 29 de 48 errados. `python -m pytest -p no:dash test_criterios_tr.py` |
 | `preco_historico.py <spreadsheet_id>` | Preço pago pelo setor público nos últimos 12 meses por item: código CATMAT (PNCP `catalogoCodigoItem`) → API de dados abertos do Compras.gov.br (`modulo-pesquisa-preco/1_consultarMaterial`, mesma base do Painel de Preços). Mediana + P25–P75 com corte de outlier (IQR), nº de compras e marcas que mais venderam. 1ª rodada: 67 de 71 itens com histórico; preço de referência do edital ficou em mediana 1,46× o preço pago |
 | `prazos_pagamento.py <spreadsheet_id>` | Lê dos documentos do edital (mesma extração do `analisa_edital.py`) prazo de entrega, recebimento definitivo e prazo de pagamento; grava "Data estimada de pagamento" = encerramento + 5 dias úteis (empenho, premissa) + entrega + recebimento + pagamento. Prazo que o edital não diz vira premissa escrita na célula. 1ª rodada: pagamentos entre 31/12/2026 e 26/02/2027 |
 | `ficha_proposta.py <spreadsheet_id> [--margem-minima 0.20] [--dry-run]` · `--aprovar <cnpj-ano-seq> [--aceitar-suspeito <item>…]` · `--exportar <cnpj-ano-seq>` | F1 da proposta no Compras.gov.br: lê a aba "Cotação" (colunas do fornecedor + validade da cotação em B6) e grava uma ficha JSON por edital em `dados/fichas/<cnpj>-<ano>-<seq>.json` com valor inicial, **valor mínimo** (piso do robô nativo), marca, fabricante, modelo e checklist F0. Status do item: PRONTO / PENDENTE / BLOQUEADO / INVIAVEL / DUPLICADO; bloqueios da ficha: expirada, validade da cotação. Aprovação humana grava hash em `dados/fichas/aprovacoes.json` (mudança na planilha revoga); `verificar_ficha()` é a trava pro consumidor. `--exportar` (só ficha aprovada) consulta o PNCP (`api/consulta/v1`, grátis) pra UASG / nº da compra / id do Compras.gov.br e grava `dados/fichas/pacote_<chave>.json` com checksum SHA-256 do texto canônico (`canonico_pacote()`, mesma fórmula de `extensao_compras/lib.js`) — custo do fornecedor não vai no pacote. Escrita atômica. Regras, margens e limiares: CLAUDE.md §19. Testes: `python -m pytest -p no:dash test_ficha_proposta.py` (56 casos; checagem de mutação 20/nov/2026: desligar cada trava derruba ≥1 teste). 1ª rodada 20/nov/2026: 40 editais, 71 itens, todos PENDENTE (colunas do fornecedor e validade ainda vazias) |
@@ -768,4 +774,55 @@ ganhando por ficha incompleta; "tomadas saída: 4" lido como tensão de saída; 
 
 1ª rodada (71 itens, 40 dispensas): melhor fornecedor por item → ✅ 32 · ⚠️ 24 · ❌ 4 · ⛔ 11 (fora de escopo).
 
+## Robô de lances — `extensao_lances/` (v0.3, 18/dez/2026)
 
+Extensão Chrome (Manifest V3) na sala de disputa do Compras.gov.br. Padrão **modo sombra** (lê e registra o lance
+que daria); compra **ARMADA** no popup → envia até o piso. Regra de lance e travas: CLAUDE.md §19.
+
+| Arquivo | O que faz |
+|---|---|
+| `manifest.json` | `storage`, `identity`, `alarms`, `notifications`; content script em todo `comprasnet-web/*` (pra ver a página de "acesso não autorizado"); hosts `cnetmobile.estaleiro.serpro.gov.br` e `sheets.googleapis.com`; `key` fixa o ID `aoiccgagoahgakmnhmboimpjgmicfpkb` (a credencial OAuth "Extensão do Chrome" do projeto Google depende dele); `oauth2.client_id` + escopo `spreadsheets.readonly` |
+| `lib.js` | Funções puras: `estadoItem` (intervalo em R$ ou %), `decidir` (centavos inteiros), `pisosDaPlanilha` (port de `pisos_lances.py`), `travaEnvio` (todas as travas do envio), CSV |
+| `background.js` | Login Google (`chrome.identity`) e leitura da aba Cotação a cada 5 min → `pisos_planilha` no storage |
+| `content.js` | A cada 1 s lê cada `.cp-itens-disputa` (`data-test`: `situacao-item`, `valor-geral`, `valor-fornec`, `lance`, `btn-enviar-lance`; `i[title]` Ganhando/Perdendo), selo no item, log; `enviar()` é o único caminho que preenche/clica (insertText → relê → clica → trata diálogo → confere "meu valor") |
+| `popup.html` / `popup.js` | Conectar Google / atualizar pisos, ARMAR/Desarmar por compra, DESARMAR TUDO, opção do aviso de 50%, log CSV |
+
+Instalar: `chrome://extensions` → Modo do desenvolvedor → Carregar sem compactação → pasta `extensao_lances/`.
+Precisa da aba da sala de disputa aberta e visível (aba de fundo é estrangulada pelo Chrome) e do PC acordado.
+Conferência no terminal: `python cotacao_informatica/pisos_lances.py <spreadsheet_id> --data dd/mm/aaaa`.
+
+Testes: `node --test extensao_lances/test/lib.test.js` (44 — inclui casos reais de 18/dez, sessão (queda, rearme, contador), cada trava de
+`travaEnvio`, os mesmos casos de pisos do Python e checagem estática de que `enviar()` tem uma única chamada, logo
+após `if (!trava.ok) continue`, que não há clique/preenchimento fora dela e que não há reload/evento sintético/fetch ao portal) e
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest cotacao_informatica/test_pisos_lances.py` (5).
+**1º teste armado (18/dez, Dispensa 321 item 8):** `insertText` escreveu 19,97 mas o campo (PrimeNG InputNumber) ficou
+`ng-pristine` — portal não registrou, nada foi enviado e o robô desarmou sozinho (trava "meu valor em 6 s"). Corrigido:
+digitação tecla a tecla (keydown/keypress/keyup), validada na tela real ("19,9700" + `ng-dirty`), e trava nova: só clica
+com o campo `ng-dirty`. 2º/3º/4º testes (12:18–12:39): campo ficou vazio — `keyCode` via `defineProperty` só existe no
+mundo isolado do content script, a página recebia keyCode 0. Corrigido: `keyCode/which/charCode` no construtor do
+`KeyboardEvent` (validado na tela real). Envio com o fix ainda não confirmado na tela real.
+
+**Sessão (v0.3):** o portal desloga após tempo parado. O robô **não mantém a sessão viva** (CLAUDE.md §19). Ele
+mede (log `log_sessao`: cada carregamento da sala — `reload` = F5 manual —, última interação real do usuário e
+hora do logout), detecta a queda (página "acesso não autorizado"/login) → desarma todas as compras + notificação
+do Windows + título piscando, e **rearma sozinho** as compras que estavam armadas quando você loga de novo e abre
+a sala (pisos com < 15 min, até 12 h depois da queda). O selo mostra quanto falta pro fim do período de lances
+(dispensa) ou o "tempo restante" (pregão).
+
+### Histórico e pendências
+
+- **18/dez/2026 — PENDENTE: logout por inatividade do Compras.gov durante disputa longa** (dispensa 08h–14h). Tempo
+  de logout não é publicado (manuais e comunicados do Compras.gov não informam). Usuário pediu F5 automático a cada
+  5 min, nunca nos 5 min finais da fase; **não implementado** — manter a sessão viva automaticamente (reload, ping,
+  atividade simulada, "continuar" automático) burla o controle de inatividade do portal. Caminhos em aberto:
+  (1) medir o tempo real com o `log_sessao` (2–3 quedas); (2) perguntar à Central de Atendimento Compras.gov
+  (0800 978 9001) se há sessão estendida/regra oficial pra fornecedor em disputa; (3) F5 manual do usuário,
+  sempre antes dos 5 min finais. Retomar quando houver a medição ou a resposta da Central.
+- **18/dez/2026 — PENDENTE (desenho, não programado): "janela de ataque" por compra.** Origem: Dispensa 321/2026
+  (UASG 986969) item 8 — outro robô cobre cada lance em ~1 s com −R$ 0,01 (19,99→19,80 em minutos); duelar cedo só
+  derruba o preço antes da hora. Pedido do usuário: compra armada só lança **no último 1 min** antes do fim do período
+  (dispensa = encerramento fixo, lido do cabeçalho "Período para envio de lances"). Conflito a resolver no desenho: com
+  as travas atuais (≥3 s entre lances do item, ≤10/min) o robô desce no máximo ~R$ 0,10 em 1 min — contra robô que
+  cobre na hora, não alcança. Opções: (a) janela maior (ex. 10 min); (b) degrau maior dentro da janela (ex. dividir
+  melhor−piso pelos lances que cabem no tempo restante); (c) afrouxar as travas só dentro da janela. Pregão (modo
+  aberto com prorrogação/aleatório) não tem fim fixo — janela não se aplica igual; definir antes de programar.
