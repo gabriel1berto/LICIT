@@ -200,3 +200,34 @@ def test_col_cotar_nao_pega_cotado():
     cab = ["ID", "▶ Ler TR", "▶ Cotar", "▶ Cotado"]
     assert _col(cab, "▶ Cotar") == 2 and _col(cab, "▶ Cotado") == 3
     assert _col(["ID", "▶ Cotado", "▶ Cotar nos fornecedores"], "▶ Cotar") == 2
+
+
+from leitor_tr import AGUARDANDO, FILA, LENDO, ColunaCotar, estado_cotar  # noqa: E402
+
+
+def test_estado_cotar():
+    assert estado_cotar("▶ Cotar", "lido") == FILA
+    assert estado_cotar("▶ Cotar", "pendente") == AGUARDANDO
+    assert estado_cotar(LENDO, None) == AGUARDANDO
+    assert estado_cotar("▶ Cotar", "incompleto") == "⚠️ erro: TR incompleto"
+
+
+class _Sh:
+    def __init__(self):
+        self.escritas = []
+
+    def values_batch_update(self, corpo):
+        self.escritas += [(d["range"], d["values"][0][0]) for d in corpo["data"]]
+
+
+def test_coluna_cotar_le_pedidos_e_escreve_pelo_id():
+    todas = [["regras"], ["ID", "Decisão", "▶ Ler TR", "▶ Cotar"],
+             ["A", "", "FALSE", "▶ Cotar"], ["B", "", "FALSE", "✅ cotado 22/12"], ["C", "", "FALSE", "⏳ na fila"],
+             ["D", "", "FALSE", ""]]
+    sh = _Sh()
+    col = ColunaCotar(sh, todas)
+    assert col.ids() == ["A", "C"] and col.ids(FILA) == ["C"]
+    col.escrever({"A": AGUARDANDO, "C": FILA, "B": "x"})       # C não mudou; B não está em andamento
+    assert sh.escritas == [("Editais!D3", AGUARDANDO)]
+    col.escrever({"C": "✅ cotado 22/12 13:00"})
+    assert col.ids() == ["A"]                                    # concluído sai do acompanhamento

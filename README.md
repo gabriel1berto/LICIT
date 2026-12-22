@@ -718,8 +718,13 @@ Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Lei
 
 ## Cotar nos fornecedores (`cotacao_informatica/inserir_cotacao.py`, 22/dez/2026)
 
-Caixinha **▶ Cotar** (coluna da aba Editais, achada pelo começo do nome), só vale com `tr_status = 'lido'`;
-quem dispara é o mesmo ciclo do `leitor_tr.py`. Para cada item de interesse com especificação do TR:
+Coluna **▶ Cotar** da aba Editais (lista suspensa, achada pelo começo do nome) = pedido + estado. O usuário põe
+`▶ Cotar`; o ciclo do `leitor_tr.py` escreve: `⏳ aguardando TR` → `🔄 lendo TR` (▶ Cotar puxa a leitura do TR
+sozinho) → `⏳ na fila` → (botão **T1**) `🔄 cotando` → `✅ cotado dd/mm hh:mm` ou `⚠️ erro: …` (TR incompleto/
+ilegível/sem TR também vira erro). **T1** (caixinha) dispara a cotação de tudo que está na fila e só desmarca
+quando nada mais espera leitura do TR; **U1** = resumo (editais cotados, fornecedores ok / com problema, data do
+preço de cada catálogo). Limpar a célula de ▶ Cotar cancela o pedido.
+Para cada item de interesse com especificação do TR:
 - **Cotação:** 1 linha depois da última (fórmulas da última linha copiadas com PASTE_FORMULA; dados por nome de
   coluna: ref. edital, CNPJ, encerramento, links, produto, item, especificação do TR, qtde, unid., preço ref.,
   prazos, **Fornecedor Escolhido** = menor preço entre os que atendem, ✅ antes de ⚠️; nomes `Mazer`/`Get`/`TS`/
@@ -734,9 +739,9 @@ quem dispara é o mesmo ciclo do `leitor_tr.py`. Para cada item de interesse com
 ## Lote de preços (`cotacao_informatica/lote_precos.py`, 22/dez/2026)
 
 Preço do dia da Mazer e da Hayamax (`precos_mazer.py`, `precos_hayamax.py`), sem IA. Disparo: tarefa
-`LICIT - Lote de precos` (todo dia 06:00) ou caixinha **T1** da aba Editais (o ciclo do leitor dispara em segundo
-plano; o lote desmarca T1). Andamento e resultado na célula **U1**. Sessão expirada não trava o outro fornecedor:
-U1 mostra `⚠️ login expirou` e o preço anterior fica — logar com `python cotacao_informatica\precos_<fornecedor>.py --login`.
+`LICIT - Lote de precos` (todo dia 06:00) ou à mão. Resultado em **U1** (atualizados × com problema); sessão
+expirada não trava o outro fornecedor e o preço anterior fica — logar com
+`python cotacao_informatica\precos_<fornecedor>.py --login`. A cotação (T1) mostra a data do preço em U1.
 Log: `analise/.leituras_tr/lote_precos.txt`.
 
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)

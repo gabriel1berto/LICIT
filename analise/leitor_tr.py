@@ -48,7 +48,7 @@ PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
-COL_BOTAO, COL_DECISAO, COL_COTAR, COL_COTADO = "▶ Ler TR", "Decisão", "▶ Cotar", "▶ Cotado"  # pelo começo do nome
+COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar"  # pelo começo do nome
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
            "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
@@ -448,33 +448,91 @@ def ler_um(con, id_: str) -> str:
     return status
 
 
-def cotar(con, sh, todas: list[list]) -> None:
-    """Botão T1 da aba Editais: cota os editais marcados em "▶ Cotar" (cotacao_informatica/inserir_cotacao.py).
-    Só edital com TR lido; o resto espera. No fim: ▶ Cotado marcado / ▶ Cotar desmarcado em cada linha
-    cotada, resumo em U1 (editais, fornecedores ok / com problema, idade do preço) e T1 desmarcado."""
+# ---- Coluna "▶ Cotar" da aba Editais: pedido do usuário + estado escrito pelo robô (22/dez/2026) ----
+PEDIDO, AGUARDANDO, LENDO, FILA, COTANDO = "▶ Cotar", "⏳ aguardando TR", "🔄 lendo TR", "⏳ na fila", "🔄 cotando"
+EM_ANDAMENTO = (PEDIDO, "TRUE", AGUARDANDO, LENDO, FILA, COTANDO)   # COTANDO parado = rodada caiu: refaz
+
+
+def estado_cotar(valor: str, tr_status: str | None) -> str:
+    """Estado da coluna ▶ Cotar pra um pedido em andamento, dado o tr_status do banco (puro)."""
+    if tr_status == "lido":
+        return FILA
+    if tr_status in (None, "pendente"):
+        return AGUARDANDO
+    return f"⚠️ erro: TR {tr_status}"
+
+
+def _col(cab: list, nome: str) -> int | None:
+    """Coluna cujo cabeçalho é `nome` ou começa com ele."""
+    cab = [str(c).strip() for c in cab]
+    return cab.index(nome) if nome in cab else next((i for i, c in enumerate(cab) if c.startswith(nome)), None)
+
+
+class ColunaCotar:
+    """Lê os pedidos da coluna ▶ Cotar e escreve o estado de cada linha (linha achada pelo ID)."""
+
+    def __init__(self, sh, todas: list[list]):
+        import publicar_informatica as P
+        self.sh, self.P = sh, P
+        cab = todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else []
+        i_id, self.i_t = _col(cab, "ID"), _col(cab, COL_COTAR)
+        self.valor, self.linha = {}, {}
+        if i_id is None or self.i_t is None:
+            return
+        for n, r in enumerate(todas[P.LINHA_CABECALHO:], P.LINHA_CABECALHO + 1):
+            id_ = str(r[i_id]).strip() if len(r) > i_id else ""
+            v = str(r[self.i_t]).strip() if len(r) > self.i_t else ""
+            if id_ and v in EM_ANDAMENTO:
+                self.valor[id_], self.linha[id_] = v, n
+
+    def ids(self, *estados) -> list[str]:
+        return [i for i, v in self.valor.items() if not estados or v in estados]
+
+    def escrever(self, novos: dict[str, str]) -> None:
+        mud = {i: v for i, v in novos.items() if i in self.linha and self.valor.get(i) != v}
+        if not mud:
+            return
+        P = self.P
+        self.sh.values_batch_update({"valueInputOption": "RAW", "data": [
+            {"range": f"{P.ABA}!{P._letra(self.i_t)}{self.linha[i]}", "values": [[v]]} for i, v in mud.items()]})
+        self.valor.update(mud)
+        for i, v in list(self.valor.items()):   # ✅/⚠️ saem do acompanhamento
+            if v not in EM_ANDAMENTO:
+                del self.valor[i]
+
+
+def tr_status_de(con, ids: list[str]) -> dict[str, str]:
+    if not ids:
+        return {}
+    with con.cursor() as cur:
+        cur.execute("SELECT numero_controle_pncp, tr_status FROM informatica.editais "
+                    "WHERE numero_controle_pncp = ANY(%s)", (ids,))
+        return dict(cur.fetchall())
+
+
+def cotar(con, sh, todas: list[list], col: ColunaCotar) -> None:
+    """Botão T1: cota as linhas "⏳ na fila" (TR lido) — cotacao_informatica/inserir_cotacao.py. Cada linha
+    passa por 🔄 cotando e termina em ✅ cotado / ⚠️ erro. T1 só desmarca quando nada mais espera leitura do TR;
+    resumo em U1 (editais, fornecedores ok / com problema, idade do preço)."""
     import datetime as dt
-    import publicar_informatica as P
     t1 = str(todas[0][19]).strip().upper() if todas and len(todas[0]) > 19 else ""
     if t1 != "TRUE":
         return
-    cab = todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else []
-    ids = pedidos_da_aba(cab, todas[P.LINHA_CABECALHO:], COL_COTAR, decisao=False)
+    import publicar_informatica as P
     sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
     import inserir_cotacao as C
     import gspread
+    fila = col.ids(FILA)
     editais = {}
-    if ids:
+    if fila:
         with con.cursor() as cur:
-            cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (ids,))
+            cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (fila,))
             cols = [d[0] for d in cur.description]
             editais = {e["numero_controle_pncp"]: e for e in (dict(zip(cols, x)) for x in cur.fetchall())}
     catalogos, gc = C.carregar_catalogos(), None
-    cotados, aguardando, erros = [], [], {n: set() for n, _, _ in C.FORNECEDORES}
-    for id_ in ids:
-        e = editais.get(id_)
-        if not e or e.get("tr_status") != "lido":
-            aguardando.append(id_)
-            continue
+    cotados, erros = [], {n: set() for n, _, _ in C.FORNECEDORES}
+    for id_ in fila:
+        col.escrever({id_: COTANDO})
         with con.cursor() as cur:
             cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, valor_unitario_estimado, spec_tr "
                         "FROM informatica.itens WHERE numero_controle_pncp = %s AND categoria IS NOT NULL "
@@ -483,42 +541,30 @@ def cotar(con, sh, todas: list[list]) -> None:
         try:
             gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
                         if os.environ.get("GOOGLE_SA_JSON") else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"]))
-            falhas = C.inserir(sh, gc, e, itens, catalogos, log=log)
+            falhas = C.inserir(sh, gc, editais[id_], itens, catalogos, log=log)
             for nome, msg in falhas.items():
                 erros.setdefault(nome, set()).add(msg)
-            if "Cotação" not in falhas:
-                marcar_cotado(sh, cab, todas, id_)
+            if "Cotação" in falhas:
+                col.escrever({id_: f"⚠️ erro: {falhas['Cotação'][:60]}"})
+            else:
+                col.escrever({id_: f"✅ cotado {dt.datetime.now():%d/%m %H:%M}"})
                 cotados.append(id_)
         except Exception as ex:
             erros.setdefault("Cotação", set()).add(f"{type(ex).__name__}: {str(ex)[:120]}")
+            col.escrever({id_: f"⚠️ erro: {type(ex).__name__}"})
             log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
+    esperando = col.ids(AGUARDANDO, LENDO)
     agora = dt.datetime.now()
-    u1 = (C.texto_u1(agora, cotados, aguardando, erros, catalogos, f"{agora:%Y-%m-%d}") if ids
-          else f"cotação {agora:%d/%m %H:%M} · nada marcado em ▶ Cotar")
-    sh.values_batch_update({"valueInputOption": "RAW", "data": [
-        {"range": f"{P.ABA}!U1", "values": [[u1]]}, {"range": f"{P.ABA}!T1", "values": [[False]]}]})
-    log(f"botão T1: {u1}")
-
-
-def _col(cab: list, nome: str) -> int | None:
-    """Coluna cujo cabeçalho é `nome` ou começa com ele ("▶ Cotar" não pega "▶ Cotado")."""
-    cab = [str(c).strip() for c in cab]
-    return cab.index(nome) if nome in cab else next((i for i, c in enumerate(cab) if c.startswith(nome)), None)
-
-
-def marcar_cotado(sh, cab: list, todas: list[list], id_: str) -> None:
-    """Cotação concluída: marca ▶ Cotado e desmarca ▶ Cotar na linha do edital (linha achada pelo ID)."""
-    import publicar_informatica as P
-    i_id, i_cotar, i_cotado = _col(cab, "ID"), _col(cab, COL_COTAR), _col(cab, COL_COTADO)
-    if i_id is None or i_cotar is None:
-        return
-    for k, r in enumerate(todas[P.LINHA_CABECALHO:], P.LINHA_CABECALHO + 1):
-        if len(r) > i_id and str(r[i_id]).strip() == id_:
-            dados = [{"range": f"{P.ABA}!{P._letra(i_cotar)}{k}", "values": [[False]]}]
-            if i_cotado is not None:
-                dados.append({"range": f"{P.ABA}!{P._letra(i_cotado)}{k}", "values": [[True]]})
-            sh.values_batch_update({"valueInputOption": "RAW", "data": dados})
-            return
+    if fila:
+        u1 = C.texto_u1(agora, cotados, esperando, erros, catalogos, f"{agora:%Y-%m-%d}")
+    else:
+        u1 = f"cotação {agora:%d/%m %H:%M} · " + (f"{len(esperando)} esperando leitura do TR — cota assim que ler"
+                                                   if esperando else "nada marcado em ▶ Cotar")
+    dados = [{"range": f"{P.ABA}!U1", "values": [[u1]]}]
+    if not esperando:
+        dados.append({"range": f"{P.ABA}!T1", "values": [[False]]})
+    sh.values_batch_update({"valueInputOption": "RAW", "data": dados})
+    log(f"botão T1: {u1}" + (" (T1 segue marcado: há TR por ler)" if esperando else ""))
 
 
 def _travar() -> bool:
@@ -556,30 +602,33 @@ def main():
         con = _con()
         try:
             if args.id:
-                ids = [args.id]
-            else:
-                sh = P.abrir_planilha()
-                todas = sh.worksheet(P.ABA).get_all_values()
-                pedidos = pedidos_da_aba(todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else [],
-                                         todas[P.LINHA_CABECALHO:])
-                with con.cursor() as cur:
-                    cur.execute("SELECT numero_controle_pncp FROM informatica.editais "
-                                "WHERE numero_controle_pncp = ANY(%s) AND tr_status = 'pendente'", (pedidos,))
-                    pendentes = {r[0] for r in cur.fetchall()}
-                ids = [i for i in pedidos if i in pendentes]
-                print(f"{len(pedidos)} pedido(s) na aba, {len(ids)} pendente(s)", flush=True)
+                if ler_um(con, args.id) != "ausente":
+                    P.publicar()
+                return
+            sh = P.abrir_planilha()
+            todas = sh.worksheet(P.ABA).get_all_values()
+            col = ColunaCotar(sh, todas)
+            pedidos = pedidos_da_aba(todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else [],
+                                     todas[P.LINHA_CABECALHO:])
+            st = tr_status_de(con, list(dict.fromkeys(pedidos + col.ids())))
+            # ▶ Cotar puxa a leitura do TR (opção B, 22/dez/2026): pedido sem TR lido entra na fila de leitura
+            col.escrever({i: estado_cotar(col.valor[i], st.get(i)) for i in col.ids()})
+            ids = [i for i in dict.fromkeys(col.ids(AGUARDANDO) + pedidos) if st.get(i) == "pendente"]
+            print(f"{len(pedidos)} pedido(s) Ler TR, {len(col.ids())} em ▶ Cotar, {len(ids)} TR a ler", flush=True)
             if args.simular:
                 print("\n".join(ids), flush=True)
                 return
             for id_ in ids[:args.max]:
+                col.escrever({id_: LENDO})
                 try:
                     if ler_um(con, id_) != "ausente":
                         P.publicar()   # cada edital aparece na aba assim que termina, sem esperar a rodada
                 except Exception as e:   # erro de infraestrutura: fica 'pendente', tenta na próxima rodada
                     con.rollback()
                     log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
-            if not args.id:
-                cotar(con, sh, todas)
+                col.escrever({id_: estado_cotar(PEDIDO, tr_status_de(con, [id_]).get(id_))})
+            # T1 é relido: o usuário pode ter clicado durante as leituras
+            cotar(con, sh, sh.worksheet(P.ABA).get_all_values(), col)
         finally:
             con.close()
     finally:
