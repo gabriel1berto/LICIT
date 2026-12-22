@@ -24,7 +24,7 @@ REPO = os.path.dirname(AQUI)
 PASTA = os.path.join(REPO, "analise", ".leituras_tr")
 TRAVA = os.path.join(PASTA, "lote_precos.lock")
 TRAVA_VELHA_S = 3 * 3600
-CEL_STATUS = "U1"
+COL_COTAR = "▶ Cotar"   # status = linha 1 da coluna seguinte à ▶ Cotar (achada pelo cabeçalho, linha 2)
 # (nome, script, padrão do resumo final no stdout)
 LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
         ("Hayamax", "precos_hayamax.py", r"(\d+) disponíveis c/ preço")]
@@ -77,9 +77,22 @@ def _planilha():
 
 def status(ws, texto: str) -> None:
     try:
-        ws.update(range_name=CEL_STATUS, values=[[texto]], value_input_option="RAW")
+        cab = [str(c).strip() for c in ws.row_values(2)]
+        i = next((k for k, c in enumerate(cab) if c.startswith(COL_COTAR)), None)
+        if i is None:
+            print("status: coluna ▶ Cotar não encontrada", flush=True)
+            return
+        ws.update(range_name=_letra(i + 1) + "1", values=[[texto]], value_input_option="RAW")
     except Exception as e:   # status é informativo: não derruba o lote
         print(f"status U1 falhou: {e}", flush=True)
+
+
+def _letra(i0: int) -> str:
+    s, n = "", i0 + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
 
 
 def _travar() -> bool:

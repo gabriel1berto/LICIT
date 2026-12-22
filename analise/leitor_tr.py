@@ -516,7 +516,10 @@ def cotar(con, sh, todas: list[list], col: ColunaCotar) -> None:
     passa por 🔄 cotando e termina em ✅ cotado / ⚠️ erro. T1 só desmarca quando nada mais espera leitura do TR;
     resumo em U1 (editais, fornecedores ok / com problema, idade do preço)."""
     import datetime as dt
-    t1 = str(todas[0][19]).strip().upper() if todas and len(todas[0]) > 19 else ""
+    if col.i_t is None:
+        return
+    # botão = linha 1 da coluna ▶ Cotar; status = linha 1 da coluna seguinte (seguem a coluna se ela mudar de lugar)
+    t1 = str(todas[0][col.i_t]).strip().upper() if todas and len(todas[0]) > col.i_t else ""
     if t1 != "TRUE":
         return
     import publicar_informatica as P
@@ -561,9 +564,10 @@ def cotar(con, sh, todas: list[list], col: ColunaCotar) -> None:
     else:
         u1 = f"cotação {agora:%d/%m %H:%M} · " + (f"{len(esperando)} esperando leitura do TR — cota assim que ler"
                                                    if esperando else "nada marcado em ▶ Cotar")
-    dados = [{"range": f"{P.ABA}!U1", "values": [[u1]]}]
+    botao, status = f"{P._letra(col.i_t)}1", f"{P._letra(col.i_t + 1)}1"
+    dados = [{"range": f"{P.ABA}!{status}", "values": [[u1]]}]
     if not esperando:
-        dados.append({"range": f"{P.ABA}!T1", "values": [[False]]})
+        dados.append({"range": f"{P.ABA}!{botao}", "values": [[False]]})
     sh.values_batch_update({"valueInputOption": "RAW", "data": dados})
     log(f"botão T1: {u1}" + (" (T1 segue marcado: há TR por ler)" if esperando else ""))
 
