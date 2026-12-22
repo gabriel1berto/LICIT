@@ -39,8 +39,8 @@ def categoria(nome: str) -> str | None:
     if re.match(r"(suporte|cabo |pedestal|bra[cç]o|mouse ?pad|cart[aã]o|leitor|hub|adaptador|case |bateria|"
                 r"carregador|filtro de linha|r[eé]gua|tablet|celular|smartphone|gamepad|controle)", n):
         return None
-    if re.match(r"(kit|combo|mouse|mini mouse|teclado)", n):
-        return "Teclado/Mouse"
+    if re.match(r"(mouse|mini mouse|teclado)", n) or (re.match(r"(kit|combo)", n) and re.search(r"teclado|mouse", n)):
+        return "Teclado/Mouse"   # "KIT 4 PANOS DE LIMPEZA" não é kit teclado+mouse (achado 22/dez/2026)
     if re.match(r"(fone|headset|headphone)", n):
         return "Headset/Fone"
     if re.match(r"(webcam|web cam|c[aâ]mera web)", n):

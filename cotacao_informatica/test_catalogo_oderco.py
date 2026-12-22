@@ -28,3 +28,8 @@ def test_card_promocao_com_cronometro_tem_preco():
     t = ("-8,00% SKU: CP210586 NOBREAK SMS TECH 1200VA R$ 899,90 PR Valores com IPI + ST (Caso Houver) "
          "Item Caixa mãe (1 itens) 9 dias 8:20:15")
     assert ler_card(t, "l")["preco"] == 899.90
+
+
+def test_kit_so_e_teclado_mouse_com_teclado_ou_mouse_no_nome():
+    assert categoria("KIT 4 PANOS DE LIMPEZA TOALHAS MICROFIBRA") is None
+    assert categoria("KIT TECLADO E MOUSE SEM FIO LOGITECH MK270") == "Teclado/Mouse"
