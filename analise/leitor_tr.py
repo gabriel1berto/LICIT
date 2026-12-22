@@ -48,7 +48,7 @@ PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
-COL_BOTAO, COL_DECISAO = "▶ Ler TR", "Decisão"
+COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar nos fornecedores"
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
            "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
@@ -181,10 +181,10 @@ def parse_id(id_: str) -> tuple[str, int, int]:
     return m.group(1), int(m.group(3)), int(m.group(2))
 
 
-def pedidos_da_aba(cabecalho: list, dados: list[list]) -> list[str]:
-    """IDs das linhas com a caixinha marcada ou Decisão = 'Ler TR' (coluna achada pelo nome)."""
+def pedidos_da_aba(cabecalho: list, dados: list[list], col: str = COL_BOTAO, decisao: bool = True) -> list[str]:
+    """IDs das linhas com a caixinha `col` marcada (ou Decisão = 'Ler TR', se `decisao`); coluna pelo nome."""
     pos = {str(c).strip(): i for i, c in reversed(list(enumerate(cabecalho)))}
-    i_id, i_bt, i_dec = pos.get("ID"), pos.get(COL_BOTAO), pos.get(COL_DECISAO)
+    i_id, i_bt, i_dec = pos.get("ID"), pos.get(col), pos.get(COL_DECISAO) if decisao else None
     if i_id is None:
         return []
     ids = []
@@ -447,6 +447,38 @@ def ler_um(con, id_: str) -> str:
     return status
 
 
+def cotar(con, sh, todas: list[list]) -> None:
+    """Caixinha "▶ Cotar nos fornecedores": edital com TR lido vai pra Cotação + abas dos fornecedores
+    (cotacao_informatica/inserir_cotacao.py). TR não lido = espera (a caixinha só vale depois do Ler TR)."""
+    import publicar_informatica as P
+    cab = todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else []
+    ids = pedidos_da_aba(cab, todas[P.LINHA_CABECALHO:], COL_COTAR, decisao=False)
+    if not ids:
+        return
+    sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
+    import inserir_cotacao as C
+    with con.cursor() as cur:
+        cur.execute("SELECT * FROM informatica.editais WHERE numero_controle_pncp = ANY(%s)", (ids,))
+        cols = [d[0] for d in cur.description]
+        editais = {e["numero_controle_pncp"]: e for e in (dict(zip(cols, x)) for x in cur.fetchall())}
+    catalogos = None
+    for id_ in ids:
+        e = editais.get(id_)
+        if not e or e.get("tr_status") != "lido":
+            print(f"cotar {id_}: TR não lido ({e and e.get('tr_status')}) — marque ▶ Ler TR antes", flush=True)
+            continue
+        with con.cursor() as cur:
+            cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, valor_unitario_estimado, spec_tr "
+                        "FROM informatica.itens WHERE numero_controle_pncp = %s AND categoria IS NOT NULL "
+                        "ORDER BY numero_item", (id_,))
+            itens = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+        try:
+            catalogos = catalogos or C.carregar_catalogos()
+            C.inserir(sh, sh.client, e, itens, catalogos, log=log)
+        except Exception as ex:
+            log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
+
+
 def _travar() -> bool:
     os.makedirs(PASTA, exist_ok=True)
     if os.path.exists(TRAVA) and time.time() - os.path.getmtime(TRAVA) > TRAVA_VELHA_S:
@@ -484,8 +516,8 @@ def main():
             if args.id:
                 ids = [args.id]
             else:
-                ws = P.abrir_planilha().worksheet(P.ABA)
-                todas = ws.get_all_values()
+                sh = P.abrir_planilha()
+                todas = sh.worksheet(P.ABA).get_all_values()
                 pedidos = pedidos_da_aba(todas[P.LINHA_CABECALHO - 1] if len(todas) >= P.LINHA_CABECALHO else [],
                                          todas[P.LINHA_CABECALHO:])
                 with con.cursor() as cur:
@@ -504,6 +536,8 @@ def main():
                 except Exception as e:   # erro de infraestrutura: fica 'pendente', tenta na próxima rodada
                     con.rollback()
                     log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
+            if not args.id:
+                cotar(con, sh, todas)
         finally:
             con.close()
     finally:
