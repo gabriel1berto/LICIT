@@ -681,10 +681,10 @@ JSON no secret `GOOGLE_SA_JSON`; local, `GOOGLE_SA_FILE=<caminho do .json>`. A p
 compartilhada com o e-mail da conta (Editor).
 - Linha 1 = regras, linha 2 = cabeçalho, dados da 3. Linha achada pelo **ID**, coluna pelo **nome do
   cabeçalho** (pode reordenar/mover colunas e ordenar linhas). Só as 16 colunas do robô são escritas, e só
-  quando o valor mudou; **Decisão** e **Obs** nunca. Edital novo entra depois da última linha; nada é apagado.
+  quando o valor mudou; **Obs**, **▶ Ler TR** e **▶ Cotar** nunca (coluna Decisão removida em 22/dez/2026). Edital novo entra depois da última linha; nada é apagado.
 - Aba sem coluna do robô ou com ID repetido → para sem escrever (`CabecalhoInvalido`).
 - `python publicar_informatica.py --simular` só lê e mostra contagens (editais, novos, células); não escreve.
-- Para tirar um edital da lista, marque Decisão = NÃO; apagar a linha não adianta — ela volta na próxima rodada se o edital ainda estiver no recorte.
+- Apagar a linha não tira o edital da lista — ela volta na próxima rodada se o edital ainda estiver no recorte (use Obs ou filtro).
 - A comparação da coluna Edital é canônica (URL + rótulo): `;` ou `,` na fórmula HYPERLINK, espaços e caixa não geram reescrita.
 - Escrita em 2 lotes: `Edital` (fórmula HYPERLINK com `;`, exige planilha em locale pt_BR) vai USER_ENTERED; as outras colunas vão RAW (CNPJ/UASG/Encerra ficam texto — sem perder zero à esquerda nem virar data).
 - `--simular` só lê: se a aba não existe, avisa quantos editais entrariam; nada é criado nem escrito.
@@ -697,7 +697,7 @@ compartilhada com o e-mail da conta (Editor).
 
 Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Leitor de TR`
 (`pythonw -I analise\leitor_tr.py`, a cada 30 min; não sobrepõe rodadas — trava em `.leituras_tr/leitor.lock`).
-- **Pedido:** linha da aba Editais com a caixinha **▶ Ler TR** marcada **ou** Decisão = "Ler TR", e
+- **Pedido:** linha da aba Editais com a caixinha **▶ Ler TR** marcada (ou pedido **▶ Cotar** sem TR lido), e
   `tr_status = 'pendente'` no banco. Até 3 editais por rodada (`--max`); cada um vai pra aba assim que termina.
 - **Fluxo:** baixa os documentos do PNCP (extração do `analisa_edital.py`, com marcador `[arquivo p.N]`) →
   `claude -p` (prompt em `leitor_tr_prompt.md`) → validador → grava `editais`/`itens` → roda o publicar.
@@ -708,6 +708,9 @@ Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Lei
   interesse; todo valor preenchido com `trecho` literal (15–300 caracteres) que **existe** no texto extraído
   (comparação sem caixa/pontuação/quebra de linha). Falhou → `tr_status = 'rejeitado'`, nada gravado.
   Item por lote/global acrescenta `⛔ Lote/global` sozinho.
+- **PDF:** extração por PyMuPDF (~60x mais rápida: 7 MB em ~1 s); relação de itens segue no pdfplumber (tabelas).
+  Documento com cara de TR sem texto (média < 40 caracteres/página = imagem) acrescenta `⚠️ TR escaneado — conferir`
+  na Habilitação — não há OCR, o TR em imagem não é lido.
 - **Status:** nenhum item de interesse com especificação (ex.: PNCP só tem o aviso) → `incompleto`, aba mostra `⚠️`
   antes das flags; sem arquivo no PNCP → `sem TR`; extração insuficiente (CLAUDE.md §7.7) → `ilegível`;
   documentos acima de 600 mil caracteres → `rejeitado` (não trunca). Erro de rede/Claude → fica `pendente`,

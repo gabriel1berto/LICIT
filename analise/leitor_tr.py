@@ -4,7 +4,7 @@ leitor_tr.py — Leitura do TR dos editais pedidos na aba "Editais" (spec
 docs/specs/2026-12-16-coletor-informatica-design.md §5 / §5.1). Roda NESTE PC, pelo Agendador do
 Windows; o Claude Code (assinatura do usuário, sem API paga) só lê os documentos e devolve JSON.
 
-Pedido = linha da aba com a caixinha "▶ Ler TR" marcada OU Decisão = "Ler TR", e tr_status =
+Pedido = linha da aba com a caixinha "▶ Ler TR" marcada (ou ▶ Cotar sem TR lido), e tr_status =
 'pendente' no banco. Para cada pedido:
   1. baixa os documentos do PNCP (mesma extração do analisa_edital.py, com marcador de página);
      sem arquivo -> 'sem TR'; extração insuficiente (CLAUDE.md §7.7) -> 'ilegível'
@@ -48,11 +48,12 @@ PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
-COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar"  # pelo começo do nome
+COL_BOTAO, COL_COTAR = "▶ Ler TR", "▶ Cotar"  # coluna achada pelo começo do nome
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
            "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
 JULGAMENTOS = ("item", "lote", "global")
+AVISO_TR_ESCANEADO = "⚠️ TR escaneado — conferir"   # posto pelo script (não pelo Claude), fora da lista fechada
 MIN_TRECHO, MAX_TRECHO = 15, 300
 
 
@@ -181,17 +182,17 @@ def parse_id(id_: str) -> tuple[str, int, int]:
     return m.group(1), int(m.group(3)), int(m.group(2))
 
 
-def pedidos_da_aba(cabecalho: list, dados: list[list], col: str = COL_BOTAO, decisao: bool = True) -> list[str]:
-    """IDs das linhas com a caixinha `col` marcada (ou Decisão = 'Ler TR', se `decisao`); coluna pelo nome."""
+def pedidos_da_aba(cabecalho: list, dados: list[list], col: str = COL_BOTAO) -> list[str]:
+    """IDs das linhas com a caixinha `col` marcada; coluna pelo nome (coluna Decisão removida em 22/dez/2026)."""
     pos = {str(c).strip(): i for i, c in reversed(list(enumerate(cabecalho)))}
     i_bt = pos.get(col, next((i for n, i in sorted(pos.items(), key=lambda x: x[1]) if n.startswith(col)), None))
-    i_id, i_dec = pos.get("ID"), pos.get(COL_DECISAO) if decisao else None
+    i_id = pos.get("ID")
     if i_id is None:
         return []
     ids = []
     for r in dados:
         cel = lambda i: str(r[i]).strip() if i is not None and i < len(r) else ""  # noqa: E731
-        if cel(i_id) and (cel(i_bt).upper() == "TRUE" or cel(i_dec) == "Ler TR"):
+        if cel(i_id) and cel(i_bt).upper() == "TRUE":
             ids.append(cel(i_id))
     return list(dict.fromkeys(ids))
 
@@ -199,29 +200,49 @@ def pedidos_da_aba(cabecalho: list, dados: list[list], col: str = COL_BOTAO, dec
 # ---- Documentos ----
 
 def _extrair_pdf_paginado(nome: str, content: bytes) -> tuple[bool, str]:
-    """Igual ao _extrair_pdf do analisa_edital, mas marca cada página ([arquivo p.N]) pra citação."""
-    import pdfplumber
+    """Texto do PDF com marcador por página ([arquivo p.N]) pra citação. PyMuPDF (~60x mais rápido que o
+    pdfplumber: 7 MB em 1 s x 69 s, 22/dez/2026); relação de itens segue no pdfplumber, que preserva as colunas
+    das tabelas (mesma regra do analisa_edital)."""
+    tabelas = "relacao" in nome.lower() or "itens" in nome.lower()
     try:
         partes = []
-        with pdfplumber.open(io.BytesIO(content)) as pdf:
-            tabelas = "relacao" in nome.lower() or "itens" in nome.lower()
-            for k, pg in enumerate(pdf.pages, 1):
-                linhas = [f"[{nome} p.{k}]"]
-                if tabelas:
+        if tabelas:
+            import pdfplumber
+            with pdfplumber.open(io.BytesIO(content)) as pdf:
+                for k, pg in enumerate(pdf.pages, 1):
+                    linhas = [f"[{nome} p.{k}]"]
                     for tbl in pg.extract_tables():
                         for row in tbl:
                             cel = [c.strip() if c else "" for c in row]
                             if any(cel):
                                 linhas.append(" | ".join(cel))
-                t = pg.extract_text()
-                if t:
-                    linhas.append(t)
-                partes.append("\n".join(linhas))
+                    t = pg.extract_text()
+                    if t:
+                        linhas.append(t)
+                    partes.append("\n".join(linhas))
+        else:
+            import pymupdf
+            with pymupdf.open(stream=content, filetype="pdf") as doc:
+                for k, pg in enumerate(doc, 1):
+                    t = pg.get_text().strip()
+                    partes.append(f"[{nome} p.{k}]" + (f"\n{t}" if t else ""))
         texto = "\n".join(partes)
     except Exception as e:
         return False, f"=== {nome} — erro na extração: {e} ==="
     ok = len(re.sub(r"\[[^\]]* p\.\d+\]", "", texto).strip()) > 20
     return ok, f"=== {nome} ===\n" + texto
+
+
+MIN_CHARS_PAGINA = 40   # abaixo disso, na média, a página é imagem (PDF escaneado)
+
+
+def escaneado(texto: str) -> bool:
+    """Documento PDF extraído sem texto de verdade (imagem): média < MIN_CHARS_PAGINA por página (puro)."""
+    paginas = len(re.findall(r"(?m)^\[[^\]\n]* p\.\d+\]$", texto))
+    if not paginas:
+        return False
+    corpo = re.sub(r"(?m)^\[[^\]\n]* p\.\d+\]$|^=== .* ===$", "", texto)
+    return len(corpo.strip()) / paginas < MIN_CHARS_PAGINA
 
 
 # Ordem de prioridade quando os documentos não cabem (usuário, 22/dez/2026: "principalmente TR e modelo de
@@ -441,6 +462,9 @@ def ler_um(con, id_: str) -> str:
         _salvar(pasta, "motivo.txt", str(e))
         log(f"{id_}: rejeitado — {e}")
         return "rejeitado"
+    # TR em imagem não é lido (sem OCR): avisa em vez de passar em silêncio (caso linha 117, 22/dez/2026)
+    if any(prioridade(nome) == 0 and escaneado(t) for nome, t in docs) and AVISO_TR_ESCANEADO not in dados["habilitacao_flags"]:
+        dados["habilitacao_flags"].append(AVISO_TR_ESCANEADO)
     # Nenhum item com especificação = faltou o TR de verdade (ex.: PNCP só tem o aviso) -> 'incompleto' (⚠️).
     status = "lido" if any(x["spec_tr"] for x in dados["itens"].values()) else "incompleto"
     gravar(con, id_, dados, status)

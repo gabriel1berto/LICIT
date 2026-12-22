@@ -134,19 +134,15 @@ def test_parse_id():
         parse_id("lixo")
 
 
-def test_pedidos_caixinha_ou_decisao_pelo_nome_da_coluna():
-    cab = ["ID", "Edital", "Decisão", "Obs", "▶ Ler TR"]
-    dados = [["A", "", "Ler TR", "", ""],
-             ["B", "", "SIM", "", "TRUE"],
-             ["C", "", "", "", "FALSE"],
-             ["", "", "Ler TR", "", "TRUE"],      # sem ID: ignora
-             ["A", "", "Ler TR", "", "TRUE"],     # repetido: 1 vez só
-             ["D"]]                               # linha curta
+def test_pedidos_caixinha_pelo_nome_da_coluna():
+    cab = ["ID", "Edital", "Obs", "▶ Ler TR"]
+    dados = [["A", "", "", "TRUE"],
+             ["B", "", "", "TRUE"],
+             ["C", "", "", "FALSE"],
+             ["", "", "", "TRUE"],      # sem ID: ignora
+             ["A", "", "", "TRUE"],     # repetido: 1 vez só
+             ["D"]]                     # linha curta
     assert pedidos_da_aba(cab, dados) == ["A", "B"]
-
-
-def test_pedidos_sem_coluna_da_caixinha_usa_so_decisao():
-    assert pedidos_da_aba(["ID", "Decisão"], [["A", "Ler TR"], ["B", "NÃO"]]) == ["A"]
 
 
 def test_julgamento_por_lote_acrescenta_flag():
@@ -189,10 +185,10 @@ def test_selecionar_prioriza_tr_e_corta_paginas_irrelevantes():
 
 
 def test_pedidos_cotar_ignora_decisao():
-    cab = ["ID", "Decisão", "▶ Ler TR", "▶ Cotar nos fornecedores"]
-    dados = [["A", "Ler TR", "FALSE", "FALSE"], ["B", "", "TRUE", "TRUE"]]
-    assert pedidos_da_aba(cab, dados, "▶ Cotar", decisao=False) == ["B"]
-    assert pedidos_da_aba(["ID", "▶ Cotar"], [["C", "TRUE"]], "▶ Cotar", decisao=False) == ["C"]
+    cab = ["ID", "▶ Ler TR", "▶ Cotar nos fornecedores"]
+    dados = [["A", "FALSE", "FALSE"], ["B", "TRUE", "TRUE"]]
+    assert pedidos_da_aba(cab, dados, "▶ Cotar") == ["B"]
+    assert pedidos_da_aba(["ID", "▶ Cotar"], [["C", "TRUE"]], "▶ Cotar") == ["C"]
 
 
 def test_col_cotar_nao_pega_cotado():
@@ -221,7 +217,7 @@ class _Sh:
 
 
 def test_coluna_cotar_le_pedidos_e_escreve_pelo_id():
-    todas = [["regras"], ["ID", "Decisão", "▶ Ler TR", "▶ Cotar"],
+    todas = [["regras"], ["ID", "Obs", "▶ Ler TR", "▶ Cotar"],
              ["A", "", "FALSE", "▶ Cotar"], ["B", "", "FALSE", "✅ cotado 22/12"], ["C", "", "FALSE", "⏳ na fila"],
              ["D", "", "FALSE", ""]]
     sh = _Sh()
@@ -231,3 +227,22 @@ def test_coluna_cotar_le_pedidos_e_escreve_pelo_id():
     assert sh.escritas == [("Editais!D3", AGUARDANDO)]
     col.escrever({"C": "✅ cotado 22/12 13:00"})
     assert col.ids() == ["A"]                                    # concluído sai do acompanhamento
+
+
+def test_escaneado():
+    from leitor_tr import escaneado
+    imagem = "=== TR.pdf ===\n[TR.pdf p.1]\n[TR.pdf p.2]\n12\n[TR.pdf p.3]"
+    texto = "=== TR.pdf ===\n[TR.pdf p.1]\n" + "O prazo de entrega será de 30 dias corridos. " * 3
+    assert escaneado(imagem) is True
+    assert escaneado(texto) is False
+    assert escaneado("=== x.docx ===\ntexto sem marcador") is False
+
+
+def test_extrator_pymupdf_marca_paginas():
+    import pymupdf
+    from leitor_tr import _extrair_pdf_paginado
+    doc = pymupdf.open()
+    for t in ("Pagina um prazo de entrega 30 dias", "Pagina dois pagamento em 10 dias"):
+        doc.new_page().insert_text((72, 72), t)
+    ok, txt = _extrair_pdf_paginado("TR.pdf", doc.tobytes())
+    assert ok and "[TR.pdf p.1]" in txt and "[TR.pdf p.2]" in txt and "pagamento em 10 dias" in txt

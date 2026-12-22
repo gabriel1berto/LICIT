@@ -26,8 +26,8 @@ def test_cabecalho_e_colunas():
     assert CABECALHO == ("ID", "Edital", "CNPJ", "UASG", "Encerra", "Modalidade", "Modo de disputa",
                          "Portal", "Esfera / CAPAG", "ME/EPP", "Itens de interesse", "Valor ref.",
                          "Julgamento item/lote", "Entrega · Pagamento", "Habilitação",
-                         "Tipo de precificação", "Decisão", "Obs", "▶ Ler TR")
-    assert COLS_ROBO == CABECALHO[:16] and COLS_USUARIO == ("Decisão", "Obs", "▶ Ler TR")
+                         "Tipo de precificação", "Obs", "▶ Ler TR", "▶ Cotar")
+    assert COLS_ROBO == CABECALHO[:16] and COLS_USUARIO == ("Obs", "▶ Ler TR", "▶ Cotar")
     assert LINHA1.startswith("REGRAS DA LISTA: PNCP, proposta aberta")
 
 
@@ -113,7 +113,7 @@ def test_plano_novo_edital_vai_depois_da_ultima_linha():
     plano = _alvos(plano_escrita(list(CABECALHO), dados, [_linha("NOVO")]))
     assert plano["Editais!A5"] == "NOVO"
     assert plano["Editais!B5"] == "Edital:x"
-    assert "Editais!Q5" not in plano and "Editais!R5" not in plano   # Decisão/Obs nunca
+    assert "Editais!Q5" not in plano and "Editais!R5" not in plano   # colunas do usuário nunca
 
 
 def test_plano_existente_atualiza_so_o_que_mudou_e_so_colunas_do_robo():

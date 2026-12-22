@@ -5,7 +5,7 @@ cotação de informática (spec docs/specs/2026-12-16-coletor-informatica-design
 
 Regras de escrita (spec §2.1): linha achada só pelo ID (coluna "ID"), coluna achada só
 pelo nome do cabeçalho (linha 2), edital novo entra depois da última linha, existente só
-tem as colunas do robô atualizadas, nada é apagado. "Decisão" e "Obs" são do usuário: o
+tem as colunas do robô atualizadas, nada é apagado. "Obs", "▶ Ler TR" e "▶ Cotar" são do usuário: o
 robô nunca escreve nelas.
 
 Uso:
@@ -27,10 +27,9 @@ LINHA1 = ("REGRAS DA LISTA: PNCP, proposta aberta · Dispensa + Pregão eletrôn
 CABECALHO = ("ID", "Edital", "CNPJ", "UASG", "Encerra", "Modalidade", "Modo de disputa",
              "Portal", "Esfera / CAPAG", "ME/EPP", "Itens de interesse", "Valor ref.",
              "Julgamento item/lote", "Entrega · Pagamento", "Habilitação",
-             "Tipo de precificação", "Decisão", "Obs", "▶ Ler TR")
+             "Tipo de precificação", "Obs", "▶ Ler TR", "▶ Cotar")
 COLS_ROBO = CABECALHO[:16]
-COLS_USUARIO = ("Decisão", "Obs", "▶ Ler TR")
-DECISOES = ("Ler TR", "SIM", "NÃO")
+COLS_USUARIO = ("Obs", "▶ Ler TR", "▶ Cotar")   # coluna Decisão removida pelo usuário em 22/dez/2026
 # Leitura do TR que não terminou em "lido" (leitor_tr.py): aviso na coluna Habilitação (spec §5.1).
 AVISO_TR = {
     "ilegível": "⚠️ TR ilegível — conferir",
@@ -281,7 +280,7 @@ def abrir_planilha():
 
 
 def garantir_aba(sh):
-    """Cria a aba Editais (linha 1, cabeçalho, congelar, lista de Decisão, proteção com aviso)
+    """Cria a aba Editais (linha 1, cabeçalho, congelar, caixinha ▶ Ler TR, lista ▶ Cotar, proteção com aviso)
     só se ela não existir. Aba existente não é reformatada (usuário pode ter mexido)."""
     import gspread
     try:
@@ -292,7 +291,7 @@ def garantir_aba(sh):
     ws.update(range_name="A1", values=[[LINHA1]])
     ws.update(range_name=f"A{LINHA_CABECALHO}", values=[list(CABECALHO)])
     sid = ws.id
-    i_dec = CABECALHO.index("Decisão")
+    i_cot = CABECALHO.index("▶ Cotar")
     i_ler = CABECALHO.index("▶ Ler TR")
     sh.batch_update({"requests": [
         {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 2}},
@@ -316,9 +315,9 @@ def garantir_aba(sh):
                                                                         "pattern": "R$ #,##0.00"}}},
                         "fields": "userEnteredFormat.numberFormat"}},
         {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 2,
-                                         "startColumnIndex": i_dec, "endColumnIndex": i_dec + 1},
+                                         "startColumnIndex": i_cot, "endColumnIndex": i_cot + 1},
                                "rule": {"condition": {"type": "ONE_OF_LIST",
-                                                      "values": [{"userEnteredValue": d} for d in DECISOES]},
+                                                      "values": [{"userEnteredValue": "▶ Cotar"}]},
                                         "showCustomUi": True, "strict": False}}},
         {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 2,
                                          "startColumnIndex": i_ler, "endColumnIndex": i_ler + 1},
