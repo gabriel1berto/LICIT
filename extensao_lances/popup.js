@@ -6,7 +6,7 @@
   const fmt = (v) => (v === null || v === undefined ? "—" : L.formatarBRL(v));
 
   function render(d) {
-    $("planilha").value = d.planilha || "19gwI3KxjlIaUOWwq77DgxfWoSPixPJ0e4B_EMybeLh0";
+    $("planilha").value = d.planilha || "";
     $("confirmar50").checked = !!d.confirmar50;
     const nPisos = Object.keys(d.pisos_planilha || {}).length;
     const idade = d.pisos_ts ? Math.round((Date.now() - d.pisos_ts) / 60000) : null;

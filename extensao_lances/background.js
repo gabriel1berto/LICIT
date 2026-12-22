@@ -5,7 +5,7 @@
 importScripts("lib.js");
 const L = self.LancesLib;
 
-const PLANILHA_PADRAO = "19gwI3KxjlIaUOWwq77DgxfWoSPixPJ0e4B_EMybeLh0"; // Cotação semanal (CLAUDE.md / memória LICIT)
+const PLANILHA_PADRAO = ""; // ID da planilha de cotação: colar no popup (repo público — sem ID no código)
 const ABA = "Cotação";
 
 async function token(interativo) {
@@ -16,6 +16,7 @@ async function token(interativo) {
 async function atualizarPisos(interativo) {
   const { planilha } = await chrome.storage.local.get({ planilha: PLANILHA_PADRAO });
   try {
+    if (!planilha) throw new Error("sem planilha — cole o ID da planilha de cotação no popup");
     const t = await token(interativo);
     if (!t) throw new Error("sem login Google — abra o popup e clique em Conectar");
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(planilha)}/values/` +
