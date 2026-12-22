@@ -246,3 +246,10 @@ def test_extrator_pymupdf_marca_paginas():
         doc.new_page().insert_text((72, 72), t)
     ok, txt = _extrair_pdf_paginado("TR.pdf", doc.tobytes())
     assert ok and "[TR.pdf p.1]" in txt and "[TR.pdf p.2]" in txt and "pagamento em 10 dias" in txt
+
+
+def test_lote_global_no_edital_nao_deixa_item_como_item():
+    # caso Dispensa 490/2026 INPE (22/dez): flag ⛔ Lote/global + julgamento "item" -> robô cotou item de grupo
+    r = _r(habilitacao_flags=[{"rotulo": "⛔ Lote/global", "trecho": "O julgamento será por menor preço por item",
+                               "fonte": "TR.pdf p.4"}])
+    assert validar(r, TEXTO, [3])["itens"][3]["julgamento"] == "lote"

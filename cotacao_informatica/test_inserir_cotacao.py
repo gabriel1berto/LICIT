@@ -115,3 +115,11 @@ def test_formulas_fixas_concordia_e_cogs():
     cogs = f[cab.index("COGS UN (R$)")]
     assert cogs.startswith('=IF(DG600="";"";IF(DG600="Mazer";')
     assert 'IF(DG600="Concórdia";DE600;IF(DG600="Whale";' in cogs and 'IF(DG600="Get";CJ600' in cogs
+
+
+def test_col_alertas_e_texto():
+    from inserir_cotacao import col_alertas, texto_alertas
+    cab = ["Dá pra ganhar?", "Preço médio vencedor", "Custo máx. de compra p/ margem 30%", "", "Status do processo"]
+    assert col_alertas(cab) == 3
+    assert texto_alertas({"habilitacao_flags": ["⛔ Lote/global", "⚠️ TR ≠ PNCP"]}, {"julgamento": "lote"}) == \
+        "⛔ Lote/global; ⚠️ TR ≠ PNCP; julgamento: lote"

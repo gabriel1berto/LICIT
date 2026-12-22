@@ -160,6 +160,12 @@ def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
     # Item de interesse por lote/global sempre aponta ⛔ Lote/global (spec §4.1), mesmo se o Claude esquecer.
     if any(x["julgamento"] in ("lote", "global") for x in itens.values()) and "⛔ Lote/global" not in flags:
         flags.append("⛔ Lote/global")
+    # e o contrário: edital com ⛔ Lote/global não pode deixar item como "item" (contradição = vale o mais restritivo;
+    # caso Dispensa 490/2026 INPE, 22/dez/2026: grupo de 7 itens lido como "item" e cotado)
+    if "⛔ Lote/global" in flags:
+        for x in itens.values():
+            if x["julgamento"] in (None, "item"):
+                x["julgamento"] = "lote"
     return campos
 
 
@@ -560,9 +566,13 @@ def cotar(con, sh, todas: list[list], col: ColunaCotar) -> None:
     catalogos, gc = C.carregar_catalogos(), None
     cotados, erros = [], {n: set() for n, _, _ in C.FORNECEDORES}
     for id_ in fila:
+        if "⛔ Lote/global" in (editais[id_].get("habilitacao_flags") or []):
+            col.escrever({id_: "⚠️ bloqueado: lote/grupo — não cotado"})
+            log(f"cotar {id_}: bloqueado — edital em lote/grupo (⛔ Lote/global)")
+            continue
         col.escrever({id_: COTANDO})
         with con.cursor() as cur:
-            cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, valor_unitario_estimado, spec_tr "
+            cur.execute("SELECT numero_item, categoria, quantidade, unidade_medida, valor_unitario_estimado, spec_tr, julgamento "
                         "FROM informatica.itens WHERE numero_controle_pncp = %s AND categoria IS NOT NULL "
                         "ORDER BY numero_item", (id_,))
             itens = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]

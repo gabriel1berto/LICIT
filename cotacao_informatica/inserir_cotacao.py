@@ -293,6 +293,19 @@ _LINK = ('=LET(x;IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$I:$I;"");"");u
          '"https?://\\S+");"");IF(u="";x;HYPERLINK(u;TRIM(REGEXREPLACE(x;"\\s*-\\s*https?://\\S+";"")))))')
 
 
+def col_alertas(cab: list) -> int | None:
+    """Coluna dos alertas do TR na Cotação: a sem título logo após "Custo máx. de compra p/ margem 30%" (DZ) —
+    a fórmula de "Dá pra ganhar?" (DW) marca ⛔ quando ela cita ⛔/atestado/amostra."""
+    i = _achar(cab, "Custo máx. de compra")
+    return i + 1 if i is not None and i + 1 < len(cab) and not str(cab[i + 1]).strip() else None
+
+
+def texto_alertas(edital: dict, it: dict) -> str:
+    flags = list(edital.get("habilitacao_flags") or [])
+    julg = it.get("julgamento")
+    return "; ".join(flags + ([f"julgamento: {julg}"] if julg else []))
+
+
 def formulas_fixas(cab: list, n: int) -> dict[int, str]:
     """{coluna: fórmula} pra linha n (1-based) da Cotação. Colunas achadas pelo cabeçalho; R$/Link = as 2 seguintes."""
     nomes = [str(c).strip() for c in cab]
@@ -426,6 +439,9 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
     if novos:
         linha1 = anexar(ws, [linha_cotacao(edital, it, mais_barato(res[it["numero_item"]], _ref(it))) for it in novos],
                         formulas=True)
+        i_al = col_alertas(todas[h])
+        if i_al is not None:
+            _escrever(ws, linha1, [{i_al: texto_alertas(edital, it)} for it in novos])
         escritas += len(novos)
         onde.append(f"Cotação {len(novos)} (linha {linha1})")
     cnpj = _cnpj(edital["orgao_cnpj"])
