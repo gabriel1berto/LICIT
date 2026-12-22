@@ -106,7 +106,7 @@ def linha_cotacao(e: dict, it: dict, escolhido: str | None) -> dict:
     return {
         "Ref. edital": ref_edital(e), "CNPJ": _cnpj(e["orgao_cnpj"]), "Encerramento": _data(e["data_fim_vigencia"])[:10],
         "Link PNCP": link_pncp(e), "Link Portal": e.get("link_sistema_origem") or "",
-        "Produto": categoria_catalogo(it["categoria"]), "Item": str(it["numero_item"]),
+        "Produto": categoria_catalogo(it["categoria"]), "Item": it["numero_item"],
         "Especificação técnica": it["spec_tr"],
         "Qtde": _num(it["quantidade"]), "Unid.": it.get("unidade_medida") or "",
         "Preço referência do edital": _num(it.get("valor_unitario_estimado")),
@@ -264,7 +264,41 @@ def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = Fal
             _copiar_formulas(ws, ult + 1, ini, len(valores), todas[ult])
     datas = {i for i, c in enumerate(cab) if str(c).strip().startswith(("Encerramento", "Data do edital"))}
     _escrever(ws, ini, [montar_linha(cab, v) for v in valores], datas)
+    ajustar_formato(ws, cab, ini, len(valores))
     return ini
+
+
+FMT_DATA = {"type": "DATE", "pattern": "dd/mm/yyyy"}
+
+
+def ajustar_formato(ws, cab: list, ini: int, n: int) -> None:
+    """Depois de escrever as n linhas a partir de `ini` (1-based): fixa o que o Sheets muda sozinho ao gravar
+    (data vira d/m/aaaa, URL vira link azul) e estende as formatações condicionais da aba até as linhas novas
+    — sem isso a formatação deriva a cada rodada (achado 22/dez/2026)."""
+    reqs = []
+    for i, c in enumerate(cab):
+        nome = str(c).strip()
+        faixa = {"sheetId": ws.id, "startRowIndex": ini - 1, "endRowIndex": ini - 1 + n,
+                 "startColumnIndex": i, "endColumnIndex": i + 1}
+        if nome.startswith(("Encerramento", "Data do edital")):
+            reqs.append({"repeatCell": {"range": faixa, "cell": {"userEnteredFormat": {"numberFormat": FMT_DATA}},
+                                        "fields": "userEnteredFormat.numberFormat"}})
+        elif nome.startswith("Link"):
+            reqs.append({"repeatCell": {"range": faixa, "cell": {"userEnteredFormat": {"textFormat": {
+                "foregroundColor": {"red": 0, "green": 0, "blue": 0}, "underline": False}}},
+                "fields": "userEnteredFormat.textFormat.foregroundColor,userEnteredFormat.textFormat.underline"}})
+    meta = ws.spreadsheet.fetch_sheet_metadata({"fields": "sheets(properties(sheetId),conditionalFormats)"})
+    regras = next((x.get("conditionalFormats", []) for x in meta["sheets"] if x["properties"]["sheetId"] == ws.id), [])
+    fim = ini - 1 + n
+    for k, regra in enumerate(regras):
+        faixas = regra.get("ranges", [])
+        # regra que cobre a coluna "até a última linha antiga" (termina perto do bloco novo) cresce até o fim dele
+        if faixas and all(f.get("endRowIndex", 0) >= ini - 30 for f in faixas) and any(f.get("endRowIndex", 0) < fim for f in faixas):
+            for f in faixas:
+                f["endRowIndex"] = max(f.get("endRowIndex", 0), fim)
+            reqs.append({"updateConditionalFormatRule": {"index": k, "sheetId": ws.id, "rule": regra}})
+    if reqs:
+        ws.spreadsheet.batch_update({"requests": reqs})
 
 
 def ja_no_fornecedor(linhas: list[list], cnpj: str, specs: set[str]) -> set[str]:

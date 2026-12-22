@@ -15,7 +15,7 @@ def test_link_e_linha_cotacao():
     l = linha_cotacao(E, IT, "TS Shara")
     assert l["Ref. edital"] == "IF X - 158403" and l["CNPJ"] == "10.763.998/0001-30"
     assert l["Encerramento"] == "28/12/2026" and l["Produto"] == "Headset/Fone" and l["CEP de entrega"] == "CONFERIR"
-    assert l["Qtde"] == 6 and l["Item"] == "3" and l["Fornecedor Escolhido"] == "TS"
+    assert l["Qtde"] == 6 and l["Item"] == 3 and l["Fornecedor Escolhido"] == "TS"
     assert l["Especificação técnica"] == "Headset USB com microfone"
 
 
