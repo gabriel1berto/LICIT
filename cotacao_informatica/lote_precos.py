@@ -41,6 +41,18 @@ def resumo(nome: str, rc: int, saida: str, padrao: str) -> str:
     return f"{nome} ❌ erro (ver lote_precos.txt)"
 
 
+def texto_final(quando, partes: list[str]) -> str:
+    """U1 no fim: quem foi atualizado e quem deu problema (puro)."""
+    ok = [p.replace(" ✅ ", " (").replace(" c/ preço", " c/ preço)") for p in partes if " ✅ " in p]
+    ruim = [p.replace(" ⚠️ ", " — ").replace(" ❌ ", " — ") for p in partes if " ✅ " not in p]
+    txt = f"preços de {quando:%d/%m %H:%M} · ✅ atualizados: {', '.join(ok) or 'nenhum'}"
+    if ruim:
+        txt += f" · ⚠️ com problema: {'; '.join(ruim)}"
+        if any("login" in r for r in ruim):
+            txt += r" (logar: python cotacao_informatica\precos_<fornecedor>.py --login)"
+    return txt
+
+
 def _planilha():
     import gspread
     from dotenv import load_dotenv
@@ -96,8 +108,7 @@ def main():
             log.write(f"\n=== {dt.datetime.now():%d/%m %H:%M} {nome} rc={rc}\n{saida[-3000:]}\n")
             log.flush()
             partes.append(resumo(nome, rc, saida, padrao))
-        status(ws, f"preços de {dt.datetime.now():%d/%m %H:%M} · " + " · ".join(partes)
-               + (" — logar: python cotacao_informatica\\precos_<fornecedor>.py --login" if "⚠️" in " ".join(partes) else ""))
+        status(ws, texto_final(dt.datetime.now(), partes))
         ws.update(range_name=CEL_BOTAO, values=[[False]], value_input_option="RAW")
     finally:
         os.remove(TRAVA)

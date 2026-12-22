@@ -19,3 +19,12 @@ def test_resumo_login_expirado():
 
 def test_resumo_erro():
     assert resumo("Mazer", 1, "Traceback ...", PAD["Mazer"]).startswith("Mazer ❌")
+
+
+def test_texto_final_lista_atualizados_e_problemas():
+    import datetime as dt
+    from lote_precos import texto_final
+    t = texto_final(dt.datetime(2026, 12, 22, 6, 31), ["Mazer ✅ 452 c/ preço", "Hayamax ⚠️ login expirou"])
+    assert t.startswith("preços de 22/12 06:31 · ✅ atualizados: Mazer (452 c/ preço)")
+    assert "⚠️ com problema: Hayamax — login expirou" in t and "--login" in t
+    assert "nenhum" in texto_final(dt.datetime(2026, 12, 22), ["Mazer ❌ erro (ver lote_precos.txt)"])

@@ -193,3 +193,10 @@ def test_pedidos_cotar_ignora_decisao():
     dados = [["A", "Ler TR", "FALSE", "FALSE"], ["B", "", "TRUE", "TRUE"]]
     assert pedidos_da_aba(cab, dados, "▶ Cotar", decisao=False) == ["B"]
     assert pedidos_da_aba(["ID", "▶ Cotar"], [["C", "TRUE"]], "▶ Cotar", decisao=False) == ["C"]
+
+
+def test_col_cotar_nao_pega_cotado():
+    from leitor_tr import _col
+    cab = ["ID", "▶ Ler TR", "▶ Cotar", "▶ Cotado"]
+    assert _col(cab, "▶ Cotar") == 2 and _col(cab, "▶ Cotado") == 3
+    assert _col(["ID", "▶ Cotado", "▶ Cotar nos fornecedores"], "▶ Cotar") == 2

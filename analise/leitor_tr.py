@@ -48,7 +48,7 @@ PROMPT = os.path.join(AQUI, "leitor_tr_prompt.md")
 MAX_CHARS = 600_000            # ~150k tokens enviados ao Claude; acima disso seleciona (ver selecionar())
 TIMEOUT_CLAUDE_S = 20 * 60
 MODELO = "sonnet"              # consome menos do limite da assinatura; o validador barra trecho inventado
-COL_BOTAO, COL_DECISAO, COL_COTAR = "▶ Ler TR", "Decisão", "▶ Cotar"   # coluna achada pelo começo do nome
+COL_BOTAO, COL_DECISAO, COL_COTAR, COL_COTADO = "▶ Ler TR", "Decisão", "▶ Cotar", "▶ Cotado"  # pelo começo do nome
 
 ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/global", "⚠️ Lote? conferir",
            "⛔ Instalação/serviço", "⚠️ TR ≠ PNCP")
@@ -479,8 +479,30 @@ def cotar(con, sh, todas: list[list]) -> None:
             gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
                         if os.environ.get("GOOGLE_SA_JSON") else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"]))
             C.inserir(sh, gc, e, itens, catalogos, log=log)
+            marcar_cotado(sh, cab, todas, id_)
         except Exception as ex:
             log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
+
+
+def _col(cab: list, nome: str) -> int | None:
+    """Coluna cujo cabeçalho é `nome` ou começa com ele ("▶ Cotar" não pega "▶ Cotado")."""
+    cab = [str(c).strip() for c in cab]
+    return cab.index(nome) if nome in cab else next((i for i, c in enumerate(cab) if c.startswith(nome)), None)
+
+
+def marcar_cotado(sh, cab: list, todas: list[list], id_: str) -> None:
+    """Cotação concluída: marca ▶ Cotado e desmarca ▶ Cotar na linha do edital (linha achada pelo ID)."""
+    import publicar_informatica as P
+    i_id, i_cotar, i_cotado = _col(cab, "ID"), _col(cab, COL_COTAR), _col(cab, COL_COTADO)
+    if i_id is None or i_cotar is None:
+        return
+    for k, r in enumerate(todas[P.LINHA_CABECALHO:], P.LINHA_CABECALHO + 1):
+        if len(r) > i_id and str(r[i_id]).strip() == id_:
+            dados = [{"range": f"{P.ABA}!{P._letra(i_cotar)}{k}", "values": [[False]]}]
+            if i_cotado is not None:
+                dados.append({"range": f"{P.ABA}!{P._letra(i_cotado)}{k}", "values": [[True]]})
+            sh.values_batch_update({"valueInputOption": "RAW", "data": dados})
+            return
 
 
 def disparar_lote(todas: list[list]) -> None:
