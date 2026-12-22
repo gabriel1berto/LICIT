@@ -75,6 +75,33 @@ def login():
         ctx.close()
 
 
+def login_auto() -> bool:
+    """Login sem janela com MAZER_EMAIL / MAZER_PASSWORD do .env (lote diário, 22/dez/2026). Captcha ou
+    senha errada = False (não tenta contornar; o lote avisa em U1 e fica o login humano `--login`)."""
+    from dotenv import dotenv_values
+    env = {**dotenv_values(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")), **os.environ}
+    usuario, senha = env.get("MAZER_EMAIL"), env.get("MAZER_PASSWORD")
+    if not usuario or not senha:
+        print("login automático: MAZER_EMAIL/MAZER_PASSWORD ausentes no .env", file=sys.stderr)
+        return False
+    os.makedirs(PERFIL, exist_ok=True)
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(PERFIL, headless=True, channel="chrome")
+        pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+        pg.goto(BASE, timeout=60000)
+        if not re.search(r"logoff", pg.content(), re.I):
+            pg.fill("#credential-username", usuario)
+            pg.fill("#credential-password", senha)
+            pg.click("input[name=top_login]")
+            pg.wait_for_timeout(6000)
+        ok = bool(re.search(r"logoff", pg.content(), re.I))
+        if ok:
+            ctx.storage_state(path=ESTADO)
+        ctx.close()
+    print("login automático Mazer: " + ("OK — sessão salva" if ok else "falhou (captcha ou senha?)"), flush=True)
+    return ok
+
+
 def coletar(links: list[str], workers: int = 4) -> dict:
     """HTTP direto c/ os cookies da sessão (requests), 4 em paralelo: 2x mais rápido que o navegador
     e preço idêntico (benchmark 13/dez/2026: 44 -> 88 págs/min, 40/40 preços iguais; 8 workers não ganha)."""
@@ -121,10 +148,13 @@ def coletar(links: list[str], workers: int = 4) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--login", action="store_true")
+    ap.add_argument("--login-auto", action="store_true", help="login sem janela com as credenciais do .env")
     ap.add_argument("--links", help="arquivo com 1 link de produto por linha (padrão: catálogo inteiro)")
     a = ap.parse_args()
     if a.login:
         return login()
+    if a.login_auto:
+        sys.exit(0 if login_auto() else 1)
     cat = json.load(open(CATALOGO, encoding="utf-8"))
     links = [l.strip() for l in open(a.links, encoding="utf-8") if l.strip()] if a.links else [p["link"] for p in cat]
     res = coletar(links)

@@ -31,6 +31,20 @@ LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
 TIMEOUT_S = 90 * 60
 
 
+# fornecedor -> opção de login sem janela com a senha do .env (Hayamax: site novo, scraper a refazer)
+AUTO_LOGIN = {"Mazer": "--login-auto"}
+
+
+def _rodar(py: str, args: list[str]) -> tuple[int, str]:
+    try:
+        r = subprocess.run([py, *args], cwd=AQUI, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=TIMEOUT_S, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired:
+        return -1, "timeout"
+
+
 def resumo(nome: str, rc: int, saida: str, padrao: str) -> str:
     """Texto curto do resultado de 1 fornecedor (puro)."""
     if re.search(r"sess[ãa]o .*expirada|sem sess[ãa]o", saida, re.I):
@@ -98,16 +112,18 @@ def main():
         py = os.path.join(os.path.dirname(sys.executable), "python.exe")
         for nome, script, padrao in LOTE:
             status(ws, f"⏳ atualizando desde {ini:%d/%m %H:%M} · {nome}" + (" · " + " · ".join(partes) if partes else ""))
-            try:
-                r = subprocess.run([py, script], cwd=AQUI, capture_output=True, text=True, encoding="utf-8",
-                                   errors="replace", timeout=TIMEOUT_S, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                saida, rc = (r.stdout or "") + (r.stderr or ""), r.returncode
-            except subprocess.TimeoutExpired:
-                saida, rc = "timeout", -1
+            rc, saida = _rodar(py, [script])
+            r = resumo(nome, rc, saida, padrao)
+            # sessão caiu: login automático com a senha do .env e 1 nova tentativa (sem captcha/burla)
+            if "login expirou" in r and AUTO_LOGIN.get(nome):
+                rc_l, saida_l = _rodar(py, [script, AUTO_LOGIN[nome]])
+                log.write(f"\n=== {dt.datetime.now():%d/%m %H:%M} {nome} login automático rc={rc_l}\n{saida_l[-1000:]}\n")
+                if rc_l == 0:
+                    rc, saida = _rodar(py, [script])
+                    r = resumo(nome, rc, saida, padrao)
             log.write(f"\n=== {dt.datetime.now():%d/%m %H:%M} {nome} rc={rc}\n{saida[-3000:]}\n")
             log.flush()
-            partes.append(resumo(nome, rc, saida, padrao))
+            partes.append(r)
         status(ws, texto_final(dt.datetime.now(), partes))
     finally:
         os.remove(TRAVA)
