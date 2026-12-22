@@ -483,6 +483,22 @@ def cotar(con, sh, todas: list[list]) -> None:
             log(f"cotar {id_}: erro — {type(ex).__name__}: {str(ex)[:300]}")
 
 
+def disparar_lote(todas: list[list]) -> None:
+    """Caixinha T1 da aba Editais marcada -> roda cotacao_informatica/lote_precos.py em segundo plano
+    (demora dezenas de minutos; o lote desmarca T1 e mostra o andamento em U1)."""
+    t1 = str(todas[0][19]).strip().upper() if todas and len(todas[0]) > 19 else ""
+    if t1 != "TRUE":
+        return
+    sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
+    import lote_precos
+    if lote_precos.em_andamento():
+        return
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    subprocess.Popen([pyw, os.path.join(REPO, "cotacao_informatica", "lote_precos.py")], cwd=REPO,
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    log("lote de preços disparado pela caixinha T1")
+
+
 def _travar() -> bool:
     os.makedirs(PASTA, exist_ok=True)
     if os.path.exists(TRAVA) and time.time() - os.path.getmtime(TRAVA) > TRAVA_VELHA_S:
@@ -542,6 +558,7 @@ def main():
                     log(f"{id_}: erro, fica pendente — {type(e).__name__}: {str(e)[:300]}")
             if not args.id:
                 cotar(con, sh, todas)
+                disparar_lote(todas)
         finally:
             con.close()
     finally:

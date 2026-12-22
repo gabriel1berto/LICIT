@@ -716,6 +716,29 @@ Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Lei
   `saida.txt` na mesma pasta. `--simular` só lista os pedidos.
 - Env local: `DATABASE_URL` e `PLANILHA_COLETOR_ID` no `.env`; `GOOGLE_SA_FILE` padrão `sa-publicar.json`.
 
+## Cotar nos fornecedores (`cotacao_informatica/inserir_cotacao.py`, 22/dez/2026)
+
+Caixinha **▶ Cotar** (coluna da aba Editais, achada pelo começo do nome), só vale com `tr_status = 'lido'`;
+quem dispara é o mesmo ciclo do `leitor_tr.py`. Para cada item de interesse com especificação do TR:
+- **Cotação:** 1 linha depois da última (fórmulas da última linha copiadas com PASTE_FORMULA; dados por nome de
+  coluna: ref. edital, CNPJ, encerramento, links, produto, item, especificação do TR, qtde, unid., preço ref.,
+  prazos, **Fornecedor Escolhido** = menor preço entre os que atendem, ✅ antes de ⚠️; nomes `Mazer`/`Get`/`TS`/
+  `Hayamax`, os que a fórmula de COGS reconhece).
+- **Abas dos fornecedores** (GET, TS Shara, Mazer, Hayamax): produto sugerido + link, flag, preço do catálogo
+  local, "o que conferir". GET/TS Shara/Mazer moram na planilha de cada vendedor: escreve na **última aba do
+  IMPORTRANGE** de "Cotação - <fornecedor>". Colunas do vendedor nunca são escritas. A especificação é a chave do
+  XLOOKUP da Cotação: mesmo texto nos dois lugares.
+- Cada destino confere sozinho o que já tem (Cotação: link PNCP + item; fornecedor: CNPJ + especificação) —
+  falha no meio se completa no ciclo seguinte, sem duplicar. Oderço/Multilaser/Coletek/Concórdia: manual.
+
+## Lote de preços (`cotacao_informatica/lote_precos.py`, 22/dez/2026)
+
+Preço do dia da Mazer e da Hayamax (`precos_mazer.py`, `precos_hayamax.py`), sem IA. Disparo: tarefa
+`LICIT - Lote de precos` (todo dia 06:00) ou caixinha **T1** da aba Editais (o ciclo do leitor dispara em segundo
+plano; o lote desmarca T1). Andamento e resultado na célula **U1**. Sessão expirada não trava o outro fornecedor:
+U1 mostra `⚠️ login expirou` e o preço anterior fica — logar com `python cotacao_informatica\precos_<fornecedor>.py --login`.
+Log: `analise/.leituras_tr/lote_precos.txt`.
+
 ## Cotação — catálogo dos fornecedores x critérios do edital (`cotacao_informatica/`, 19/nov/2026)
 
 | Script | O que faz |
