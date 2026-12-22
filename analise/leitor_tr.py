@@ -320,7 +320,8 @@ def chamar_claude(entrada: str) -> str:
     cmd = [claude_exe(), "-p", "--model", MODELO, "--tools", "", "--no-session-persistence", "--strict-mcp-config",
            "--settings", json.dumps({"disableAllHooks": True}), "--output-format", "json"]
     r = subprocess.run(cmd, input=entrada, capture_output=True, text=True, encoding="utf-8",
-                       env=env, timeout=TIMEOUT_CLAUDE_S, cwd=PASTA)
+                       env=env, timeout=TIMEOUT_CLAUDE_S, cwd=PASTA,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # sem janela "claude" no Windows
     if r.returncode != 0:
         raise RuntimeError(f"claude rc={r.returncode}: {(r.stderr or r.stdout)[:500]}")
     env_json = json.loads(r.stdout)
