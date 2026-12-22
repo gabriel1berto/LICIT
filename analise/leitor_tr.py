@@ -543,13 +543,17 @@ def cotar(con, sh, todas: list[list], col: ColunaCotar) -> None:
                         "ORDER BY numero_item", (id_,))
             itens = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
         try:
-            gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
-                        if os.environ.get("GOOGLE_SA_JSON") else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"]))
+            gc = gc or (gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]),
+                                                          http_client=gspread.BackOffHTTPClient)
+                        if os.environ.get("GOOGLE_SA_JSON")
+                        else gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"], http_client=gspread.BackOffHTTPClient))
             falhas = C.inserir(sh, gc, editais[id_], itens, catalogos, log=log)
             for nome, msg in falhas.items():
                 erros.setdefault(nome, set()).add(msg)
             if "Cotação" in falhas:
                 col.escrever({id_: f"⚠️ erro: {falhas['Cotação'][:60]}"})
+            elif falhas:   # fornecedor falhou: não é ✅; escolher ▶ Cotar de novo completa (cada destino confere o que tem)
+                col.escrever({id_: f"⚠️ parcial: falhou {', '.join(falhas)} — escolha ▶ Cotar de novo"})
             else:
                 col.escrever({id_: f"✅ cotado {dt.datetime.now():%d/%m %H:%M}"})
                 cotados.append(id_)

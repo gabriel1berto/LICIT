@@ -249,9 +249,10 @@ def _copiar_formulas(ws, origem1: int, destino1: int, n: int, template: list) ->
         ws.spreadsheet.batch_update({"requests": reqs})
 
 
-def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = False) -> int:
-    """Acrescenta linhas depois da última ocupada; devolve a 1ª linha escrita (1-based)."""
-    todas = ws.get_all_values(value_render_option="FORMULA")
+def anexar(ws, valores: list[dict], marcador: str = "CNPJ", formulas: bool = False, todas: list | None = None) -> int:
+    """Acrescenta linhas depois da última ocupada; devolve a 1ª linha escrita (1-based). `todas` = valores já
+    lidos (FORMULA) da aba, pra não ler de novo (cota de leitura do Sheets: 60/min)."""
+    todas = todas if todas is not None else ws.get_all_values(value_render_option="FORMULA")
     h = linha_cabecalho(todas, marcador)
     cab = todas[h]
     ult = max(ultima_ocupada(todas), h)
@@ -274,6 +275,21 @@ def ja_no_fornecedor(linhas: list[list], cnpj: str, specs: set[str]) -> set[str]
         return set()
     return {str(r[i_spec]).strip() for r in linhas[h + 1:]
             if len(r) > max(i_cnpj, i_spec) and str(r[i_cnpj]).strip() == cnpj and str(r[i_spec]).strip() in specs}
+
+
+_DESTINOS: dict = {}
+
+
+def _destino(sh, gc, nome: str, aba: str):
+    """Aba onde escrever o fornecedor (cache por rodada). GET/TS/Mazer: última aba do IMPORTRANGE da planilha do
+    vendedor; Hayamax: aba da própria planilha. None = aba espelho sem IMPORTRANGE."""
+    if (sh.id, nome) not in _DESTINOS:
+        alvo = sh.worksheet(aba)
+        if nome != "Hayamax":
+            dest = ultima_aba_importrange(alvo.acell("A1", value_render_option="FORMULA").value)
+            alvo = gc.open_by_key(dest[0]).worksheet(dest[1]) if dest else None
+        _DESTINOS[(sh.id, nome)] = alvo
+    return _DESTINOS[(sh.id, nome)]
 
 
 def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[dict]], log=print) -> dict[str, str]:
@@ -301,17 +317,15 @@ def inserir(sh, gc, edital: dict, itens: list[dict], catalogos: dict[str, list[d
     cnpj = _cnpj(edital["orgao_cnpj"])
     for nome, _, aba in FORNECEDORES:
         try:
-            alvo = sh.worksheet(aba)
-            if nome != "Hayamax":   # aba espelho por IMPORTRANGE: escreve na planilha do fornecedor
-                dest = ultima_aba_importrange(alvo.acell("A1", value_render_option="FORMULA").value)
-                if not dest:
-                    erros[nome] = f"aba '{aba}' sem IMPORTRANGE"
-                    continue
-                alvo = gc.open_by_key(dest[0]).worksheet(dest[1])
-            tem = ja_no_fornecedor(alvo.get_all_values(), cnpj, {it["spec_tr"].strip() for it in itens})
+            alvo = _destino(sh, gc, nome, aba)
+            if alvo is None:
+                erros[nome] = f"aba '{aba}' sem IMPORTRANGE"
+                continue
+            vals = alvo.get_all_values(value_render_option="FORMULA")
+            tem = ja_no_fornecedor(vals, cnpj, {it["spec_tr"].strip() for it in itens})
             faltam = [it for it in itens if it["spec_tr"].strip() not in tem]
             if faltam:
-                anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in faltam])
+                anexar(alvo, [linha_fornecedor(edital, it, res[it["numero_item"]][nome]) for it in faltam], todas=vals)
                 escritas += len(faltam)
                 onde.append(f"{nome} {len(faltam)}")
         except Exception as ex:

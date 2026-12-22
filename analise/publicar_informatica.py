@@ -273,9 +273,10 @@ def abrir_planilha():
 
     import gspread
     if os.environ.get("GOOGLE_SA_JSON"):
-        gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]))
+        gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_SA_JSON"]),
+                                               http_client=gspread.BackOffHTTPClient)
     else:
-        gc = gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"])
+        gc = gspread.service_account(filename=os.environ["GOOGLE_SA_FILE"], http_client=gspread.BackOffHTTPClient)
     return gc.open_by_key(os.environ["PLANILHA_COLETOR_ID"])
 
 

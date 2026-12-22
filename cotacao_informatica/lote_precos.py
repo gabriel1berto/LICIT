@@ -72,7 +72,8 @@ def _planilha():
     from dotenv import load_dotenv
     load_dotenv(os.path.join(REPO, ".env"))
     sa = os.environ.get("GOOGLE_SA_FILE") or os.path.join(REPO, "sa-publicar.json")
-    return gspread.service_account(filename=sa).open_by_key(os.environ["PLANILHA_COLETOR_ID"]).worksheet("Editais")
+    gc = gspread.service_account(filename=sa, http_client=gspread.BackOffHTTPClient)
+    return gc.open_by_key(os.environ["PLANILHA_COLETOR_ID"]).worksheet("Editais")
 
 
 def status(ws, texto: str) -> None:
