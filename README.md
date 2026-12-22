@@ -697,4 +697,55 @@ ganhando por ficha incompleta; "tomadas saída: 4" lido como tensão de saída; 
 
 1ª rodada (71 itens, 40 dispensas): melhor fornecedor por item → ✅ 32 · ⚠️ 24 · ❌ 4 · ⛔ 11 (fora de escopo).
 
+## Robô de lances — `extensao_lances/` (v0.3, 18/dez/2026)
 
+Extensão Chrome (Manifest V3) na sala de disputa do Compras.gov.br. Padrão **modo sombra** (lê e registra o lance
+que daria); compra **ARMADA** no popup → envia até o piso. Regra de lance e travas: CLAUDE.md §19.
+
+| Arquivo | O que faz |
+|---|---|
+| `manifest.json` | `storage`, `identity`, `alarms`, `notifications`; content script em todo `comprasnet-web/*` (pra ver a página de "acesso não autorizado"); hosts `cnetmobile.estaleiro.serpro.gov.br` e `sheets.googleapis.com`; `key` fixa o ID `aoiccgagoahgakmnhmboimpjgmicfpkb` (a credencial OAuth "Extensão do Chrome" do projeto Google depende dele); `oauth2.client_id` + escopo `spreadsheets.readonly` |
+| `lib.js` | Funções puras: `estadoItem` (intervalo em R$ ou %), `decidir` (centavos inteiros), `pisosDaPlanilha` (port de `pisos_lances.py`), `travaEnvio` (todas as travas do envio), CSV |
+| `background.js` | Login Google (`chrome.identity`) e leitura da aba Cotação a cada 5 min → `pisos_planilha` no storage |
+| `content.js` | A cada 1 s lê cada `.cp-itens-disputa` (`data-test`: `situacao-item`, `valor-geral`, `valor-fornec`, `lance`, `btn-enviar-lance`; `i[title]` Ganhando/Perdendo), selo no item, log; `enviar()` é o único caminho que preenche/clica (insertText → relê → clica → trata diálogo → confere "meu valor") |
+| `popup.html` / `popup.js` | Conectar Google / atualizar pisos, ARMAR/Desarmar por compra, DESARMAR TUDO, opção do aviso de 50%, log CSV |
+
+Instalar: `chrome://extensions` → Modo do desenvolvedor → Carregar sem compactação → pasta `extensao_lances/`.
+Precisa da aba da sala de disputa aberta e visível (aba de fundo é estrangulada pelo Chrome) e do PC acordado.
+Conferência no terminal: `python cotacao_informatica/pisos_lances.py <spreadsheet_id> --data dd/mm/aaaa`.
+
+Testes: `node --test extensao_lances/test/lib.test.js` (44 — inclui casos reais de 18/dez, sessão (queda, rearme, contador), cada trava de
+`travaEnvio`, os mesmos casos de pisos do Python e checagem estática de que `enviar()` tem uma única chamada, logo
+após `if (!trava.ok) continue`, que não há clique/preenchimento fora dela e que não há reload/evento sintético/fetch ao portal) e
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest cotacao_informatica/test_pisos_lances.py` (5).
+**1º teste armado (18/dez, Dispensa 321 item 8):** `insertText` escreveu 19,97 mas o campo (PrimeNG InputNumber) ficou
+`ng-pristine` — portal não registrou, nada foi enviado e o robô desarmou sozinho (trava "meu valor em 6 s"). Corrigido:
+digitação tecla a tecla (keydown/keypress/keyup), validada na tela real ("19,9700" + `ng-dirty`), e trava nova: só clica
+com o campo `ng-dirty`. 2º/3º/4º testes (12:18–12:39): campo ficou vazio — `keyCode` via `defineProperty` só existe no
+mundo isolado do content script, a página recebia keyCode 0. Corrigido: `keyCode/which/charCode` no construtor do
+`KeyboardEvent` (validado na tela real). Envio com o fix ainda não confirmado na tela real.
+
+**Sessão (v0.3):** o portal desloga após tempo parado. O robô **não mantém a sessão viva** (CLAUDE.md §19). Ele
+mede (log `log_sessao`: cada carregamento da sala — `reload` = F5 manual —, última interação real do usuário e
+hora do logout), detecta a queda (página "acesso não autorizado"/login) → desarma todas as compras + notificação
+do Windows + título piscando, e **rearma sozinho** as compras que estavam armadas quando você loga de novo e abre
+a sala (pisos com < 15 min, até 12 h depois da queda). O selo mostra quanto falta pro fim do período de lances
+(dispensa) ou o "tempo restante" (pregão).
+
+### Histórico e pendências
+
+- **18/dez/2026 — PENDENTE: logout por inatividade do Compras.gov durante disputa longa** (dispensa 08h–14h). Tempo
+  de logout não é publicado (manuais e comunicados do Compras.gov não informam). Usuário pediu F5 automático a cada
+  5 min, nunca nos 5 min finais da fase; **não implementado** — manter a sessão viva automaticamente (reload, ping,
+  atividade simulada, "continuar" automático) burla o controle de inatividade do portal. Caminhos em aberto:
+  (1) medir o tempo real com o `log_sessao` (2–3 quedas); (2) perguntar à Central de Atendimento Compras.gov
+  (0800 978 9001) se há sessão estendida/regra oficial pra fornecedor em disputa; (3) F5 manual do usuário,
+  sempre antes dos 5 min finais. Retomar quando houver a medição ou a resposta da Central.
+- **18/dez/2026 — PENDENTE (desenho, não programado): "janela de ataque" por compra.** Origem: Dispensa 321/2026
+  (UASG 986969) item 8 — outro robô cobre cada lance em ~1 s com −R$ 0,01 (19,99→19,80 em minutos); duelar cedo só
+  derruba o preço antes da hora. Pedido do usuário: compra armada só lança **no último 1 min** antes do fim do período
+  (dispensa = encerramento fixo, lido do cabeçalho "Período para envio de lances"). Conflito a resolver no desenho: com
+  as travas atuais (≥3 s entre lances do item, ≤10/min) o robô desce no máximo ~R$ 0,10 em 1 min — contra robô que
+  cobre na hora, não alcança. Opções: (a) janela maior (ex. 10 min); (b) degrau maior dentro da janela (ex. dividir
+  melhor−piso pelos lances que cabem no tempo restante); (c) afrouxar as travas só dentro da janela. Pregão (modo
+  aberto com prorrogação/aleatório) não tem fim fixo — janela não se aplica igual; definir antes de programar.

@@ -460,16 +460,33 @@ cotação GET no WhatsApp → planilha preenchida à mão (só bloco GET) → pr
 só participar com preço GET confirmado antes da sessão. Habilitação é a mesma da empresa (§11).
 
 **Proposta e lances no Compras.gov.br (F0, fixada 20/nov/2026):** 58 de 60 dispensas de informática
-da semana 23-29/nov rodam no Compras.gov.br, que tem robô de lances nativo e gratuito (IN 67/2021
-dispensa · IN 73/2022 pregão). Regra: o piso da ficha (F1) vira o "valor mínimo" do robô; valor inicial =
-preço de referência do edital. **Correção 20/nov/2026 (tela real vista):** a tela "Cadastrar propostas" da
+da semana 23-29/nov rodam no Compras.gov.br. **Robô de lances nativo NÃO está disponível (verificado
+18/dez/2026):** a IN 73/2022 art. 19 (pregão) e a IN 67/2021 art. 9º (dispensa) preveem parametrizar
+"valor final mínimo" no cadastro da proposta, mas o manual oficial do fornecedor (p. 38) diz "ainda será
+implementada", avisos de 2026 condicionam a "desde que disponibilizada a funcionalidade", e nem a tela de
+cadastro (20/nov) nem a sala de disputa (18/dez, Pregão 873/2026 UASG 943001) têm o campo. Se o campo
+aparecer no cadastro de proposta, o piso da ficha (F1) vai nele. Valor inicial = preço de referência do edital. **Correção 20/nov/2026 (tela real vista):** a tela "Cadastrar propostas" da
 dispensa (`cnetmobile…/seguro/fornecedor/cadastro-propostas?compra=<id>`) só tem Valor unitário (R$),
 Marca/Fabricante (campo único) e Modelo/Versão — **não tem valor mínimo**. Onde o piso é configurado (sala de
 disputa?) ainda não foi visto — confirmar na 1ª sessão real e registrar aqui. Piso = COGS UN (fórmula §5,
 imposto 6%) × (1 + margem mínima — ver "Margens" abaixo), arredondado pra cima no
-centavo. Piso acima da referência = item inviável, não entra. Robô nativo não cobre a etapa fechada
-(modo aberto-fechado): lance final é manual, alguém online na sessão. Nada de robô de terceiro,
-burla de captcha ou senha guardada. A ficha por edital é gerada por `cotacao_informatica/ficha_proposta.py`
+centavo. Piso acima da referência = item inviável, não entra. Etapa fechada (modo aberto-fechado): lance
+final é sempre manual, alguém online na sessão. Nada de burla de captcha ou senha guardada.
+**Robô próprio (`extensao_lances/`, decisão do usuário 18/dez/2026 — substitui o antigo "nada de robô de
+terceiro"):** extensão do Chrome na sala de disputa; regra: perdendo → melhor valor − intervalo mínimo do
+edital (R$ ou %), nunca abaixo do piso; ganhando, etapa não aberta ou dado ilegível → não faz nada. Padrão =
+**MODO SOMBRA** (lê e registra o lance que daria). **Envio real (v0.2, 18/dez/2026, aprovado pelo usuário)** só em
+compra ARMADA no popup, compra a compra, e só se todas as travas passarem: piso lido da planilha (nunca manual) e
+com menos de 15 min; releitura do campo antes de clicar (diferente → aborta e desarma); 1 aba por compra; ≥3 s entre
+lances do item e ≤10/min por compra; lance tem que aparecer como "meu valor" em 6 s (senão desarma); diálogo
+inesperado → cancela e desarma; aviso "inferior a 50% do estimado" só é confirmado sozinho se a opção estiver
+marcada no popup (padrão: cancela e desarma). Etapa fechada nunca. Edital que vede automação = não armar.
+Sessão: o robô **nunca** mantém a sessão do portal viva (sem reload/ping/atividade simulada — burlaria o logout
+por inatividade); na queda desarma tudo, avisa e rearma depois do login humano. Ponto em aberto (tempo de
+logout, pedido de F5 automático): README Parte 4, "Histórico e pendências".
+Piso: a extensão lê a aba Cotação direto (Google Sheets API, só leitura, login da conta Google do Chrome) a cada
+5 min — coluna "P minimo de edital (15%)" (ver "Margens"); item sem "Link Portal" fica sem piso e o robô não lança.
+`cotacao_informatica/pisos_lances.py` faz a mesma conta no terminal (conferência). A ficha por edital é gerada por `cotacao_informatica/ficha_proposta.py`
 a partir da aba "Cotação" (colunas do fornecedor); nunca com valor inventado. Travas (20/nov/2026):
 - **Item:** PENDENTE se faltar Atende="Sim", preço, marca/modelo, qtde ou **frete** (vazio ≠ zero; escrever
   0 se incluso) · INVIÁVEL se piso > referência · **BLOQUEADO** se preço suspeito (custo < 20% da
@@ -483,7 +500,9 @@ a partir da aba "Cotação" (colunas do fornecedor); nunca com valor inventado. 
 - **Checklist F0 em cada ficha:** depois de salvar a proposta, reabrir e conferir cada valor mínimo dígito a
   dígito contra a ficha; alguém online pro lance fechado; olho no chat do pregoeiro.
 **Margens (usuário, 20/nov/2026):** margem-alvo **30%** (vale como valor inicial só quando o edital não tem
-preço de referência); margem mínima **20%** provisória, até o usuário fixar o número definitivo.
+preço de referência). **Piso de lance = coluna "P minimo de edital (15%)" da aba Cotação** (usuário,
+18/dez/2026; substitui a margem mínima de 20% provisória): (COGS + frete + imposto) × 1,15, arredondado pra
+cima no centavo. `ficha_proposta.py --margem-minima` ainda tem padrão 0,20 — alinhar quando for usado de novo.
 
 **F2 — extensão de Chrome `extensao_compras/` (v0.1, 20/nov/2026):** preenche valor unitário, valor mínimo,
 marca, fabricante e modelo a partir do pacote exportado (`ficha_proposta.py --exportar`, só sai de ficha

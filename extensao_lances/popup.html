@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Robô de lances</title>
+  <style>
+    body { font: 13px/1.4 system-ui, sans-serif; width: 460px; margin: 10px; }
+    h1 { font-size: 15px; margin: 0 0 6px; }
+    fieldset { border: 1px solid #ccc; border-radius: 4px; margin: 0 0 8px; padding: 6px 8px; }
+    legend { font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; }
+    td, th { border-bottom: 1px solid #ddd; padding: 3px; text-align: left; }
+    input.piso { width: 80px; }
+    button { margin: 4px 6px 0 0; }
+    .armado { color: #b00020; font-weight: 700; }
+    #desarmarTudo { background: #b00020; color: #fff; border: 0; padding: 6px 10px; border-radius: 4px; font-weight: 700; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>🤖 Robô de lances — Compras.gov.br</h1>
+  <button id="desarmarTudo">DESARMAR TUDO</button>
+
+  <fieldset>
+    <legend>Pisos da planilha de Cotação (coluna "P minimo de edital (15%)")</legend>
+    Planilha: <input id="planilha" style="width:300px">
+    <div><button id="conectar">Conectar Google / Atualizar pisos</button></div>
+    <div id="statusPisos" class="muted"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Compras vistas</legend>
+    <div id="lista" class="muted">Nenhuma sala de disputa vista ainda.</div>
+    <label><input type="checkbox" id="confirmar50"> Confirmar sozinho o aviso "lance inferior a 50% do valor estimado"</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Log</legend>
+    <button id="exportar">Exportar log (CSV)</button>
+    <button id="limpar">Limpar logs</button>
+  </fieldset>
+  <script src="lib.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
