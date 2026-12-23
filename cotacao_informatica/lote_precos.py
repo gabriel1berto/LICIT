@@ -29,7 +29,8 @@ COL_COTAR = "▶ Cotar"   # status = linha 1 da coluna seguinte à ▶ Cotar (ac
 LOTE = [("Mazer", "precos_mazer.py", r"(\d+) com preço"),
         ("Hayamax", "precos_hayamax.py", r"(\d+) disponíveis c/ preço"),
         ("Oderço", "catalogo_oderco.py", r"(\d+) com preço"),
-        ("Concórdia", "catalogo_concordia.py", r"(\d+) com preço")]
+        ("Concórdia", "catalogo_concordia.py", r"(\d+) com preço"),
+        ("JBR", "catalogo_jbr.py", r"jbr: (\d+) produtos")]   # varejo KaBuM, público (23/dez/2026)
 TIMEOUT_S = 90 * 60
 
 

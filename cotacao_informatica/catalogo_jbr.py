@@ -8,6 +8,7 @@ traz o catálogo no JSON __NEXT_DATA__ (nome, preço, disponibilidade, código).
 
 Uso: python catalogo_jbr.py
 """
+import datetime as dt
 import json
 import re
 
@@ -21,7 +22,10 @@ def main():
     m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', h, re.S)
     if not m:
         raise SystemExit("KaBuM mudou o layout (sem __NEXT_DATA__)")
-    dados = json.loads(json.loads(m.group(1))["props"]["pageProps"]["data"])["catalogServer"]["data"]
+    data = json.loads(m.group(1))["props"]["pageProps"]["data"]
+    if isinstance(data, str):   # até 13/dez/2026 vinha como texto JSON; em 23/dez já vem objeto
+        data = json.loads(data)
+    dados = data["catalogServer"]["data"]
     prods = []
     for x in dados:
         if "jbr" not in (x.get("manufacturer") or {}).get("name", "").lower():
@@ -30,7 +34,8 @@ def main():
         prods.append({"fornecedor": "JBR (KaBuM varejo)", "categoria": "Nobreak" if "nobreak" in nome.lower() else "Estabilizador",
                       "sku": str(x["code"]), "nome": nome, "marca": "JBR",
                       "link": f"https://www.kabum.com.br/produto/{x['code']}/{x.get('friendlyName', '')}",
-                      "preco": x.get("price") if x.get("available") else None, "specs": {}, "texto": nome})
+                      "preco": x.get("price") if x.get("available") else None, "preco_data": dt.date.today().isoformat(),
+                      "specs": {}, "texto": nome})
         print(f"{'R$ %8.2f' % x['price'] if x.get('available') else 'esgotado  '}  {nome[:80]}")
     print("salvo:", salvar("jbr", prods), len(prods), "produtos")
 

@@ -736,16 +736,21 @@ Para cada item de interesse com especificação do TR:
   coluna: ref. edital, CNPJ, encerramento, links, produto, item, especificação do TR, qtde, unid., preço ref.,
   prazos, **Fornecedor Escolhido** = menor preço entre os que atendem, ✅ antes de ⚠️; nomes `Mazer`/`Get`/`TS`/
   `Hayamax`, os que a fórmula de COGS reconhece).
-- **Abas dos fornecedores** (GET, TS Shara, Mazer, Hayamax): produto sugerido + link, flag, preço do catálogo
+- **Abas dos fornecedores** (GET, TS Shara, Mazer, Hayamax, Oderço, Concórdia, Whale, CR Energia, JBR — os 3 últimos
+  desde 23/dez/2026: Whale e CR Energia com catálogo sem preço, cota com o vendedor; JBR com preço de varejo KaBuM):
+  produto sugerido + link, flag, preço do catálogo
   local, "o que conferir". GET/TS Shara/Mazer moram na planilha de cada vendedor: escreve na **última aba do
   IMPORTRANGE** de "Cotação - <fornecedor>". Colunas do vendedor nunca são escritas. A especificação é a chave do
   XLOOKUP da Cotação: mesmo texto nos dois lugares.
 - Cada destino confere sozinho o que já tem (Cotação: link PNCP + item; fornecedor: CNPJ + especificação) —
-  falha no meio se completa no ciclo seguinte, sem duplicar. Oderço/Multilaser/Coletek/Concórdia: manual.
+  falha no meio se completa no ciclo seguinte, sem duplicar. Multilaser/Coletek: manual.
+- **Blocos na Cotação** (nome = flag, R$, Link): Concórdia, Whale, CR Energia e JBR são fórmula (XLOOKUP pela
+  especificação na aba do fornecedor, `BLOCOS_ABA`); a fórmula de COGS reconhece todos os nomes do Fornecedor
+  Escolhido (`formulas_fixas`).
 
 ## Lote de preços (`cotacao_informatica/lote_precos.py`, 22/dez/2026)
 
-Preço do dia da Mazer e da Hayamax (`precos_mazer.py`, `precos_hayamax.py`), sem IA. Disparo: tarefa
+Preço do dia da Mazer, Hayamax, Oderço, Concórdia e JBR (varejo KaBuM, desde 23/dez/2026), sem IA. Disparo: tarefa
 `LICIT - Lote de precos` (todo dia 06:00) ou à mão. Resultado em **U1** (atualizados × com problema); sessão
 expirada não trava o outro fornecedor e o preço anterior fica — logar com
 `python cotacao_informatica\precos_<fornecedor>.py --login`. A cotação (T1) mostra a data do preço em U1.

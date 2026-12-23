@@ -107,14 +107,19 @@ def test_formulas_fixas_concordia_e_cogs():
     cab = (["Ref. edital"] + [""] * 7 + ["Especificação técnica"] + [""] * 77
            + ["GET", "R$", "Link", "TS", "R$", "Link", "Mazer", "R$", "Link", "Oderco", "R$", "Link",
               "Hayamax / Hynix", "R$", "Link", "Multilaser", "R$", "Link", "Coletek", "R$", "Link",
-              "Concórdia", "R$", "Link", "Fornecedor Escolhido", "COGS UN (R$)"])
+              "Concórdia", "R$", "Link", "Whale", "R$", "Link", "CR Energia", "R$", "Link", "JBR", "R$", "Link",
+              "Fornecedor Escolhido", "COGS UN (R$)"])
     f = formulas_fixas(cab, 600)
     i = cab.index("Concórdia")
     assert f[i] == "=IFERROR(XLOOKUP($I600;'Cotação - Concórdia'!$D:$D;'Cotação - Concórdia'!$J:$J;\"\");\"\")"
     assert "'Cotação - Concórdia'!$K:$K" in f[i + 1] and "HYPERLINK" in f[i + 2]
+    for forn in ("Whale", "CR Energia", "JBR"):         # blocos novos (23/dez/2026), mesma regra da Concórdia
+        j = cab.index(forn)
+        assert f"'Cotação - {forn}'!$J:$J" in f[j] and f"'Cotação - {forn}'!$K:$K" in f[j + 1] and "HYPERLINK" in f[j + 2]
     cogs = f[cab.index("COGS UN (R$)")]
-    assert cogs.startswith('=IF(DG600="";"";IF(DG600="Mazer";')
-    assert 'IF(DG600="Concórdia";DE600;IF(DG600="Whale";' in cogs and 'IF(DG600="Get";CJ600' in cogs
+    assert cogs.startswith('=IF(DP600="";"";IF(DP600="Mazer";')
+    assert 'IF(DP600="Concórdia";DE600;IF(DP600="Whale";DH600;IF(DP600="CR Energia";DK600;IF(DP600="JBR";DN600;""' \
+        in cogs and 'IF(DP600="Get";CJ600' in cogs
 
 
 def test_col_alertas_e_texto():

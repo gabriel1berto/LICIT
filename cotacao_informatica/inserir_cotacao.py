@@ -31,7 +31,12 @@ sys.path.insert(0, AQUI)
 # fornecedor -> (arquivo do catálogo, aba na planilha mestre)
 FORNECEDORES = [("GET", "get", "Cotação - GET"), ("TS Shara", "tsshara", "Cotação - TS Shara"),
                 ("Mazer", "mazer", "Cotação - Mazer"), ("Hayamax", "hayamax", "Cotação - Hayamax"),
-                ("Oderço", "oderco", "Cotação - Oderço"), ("Concórdia", "concordia", "Cotação - Concórdia")]
+                ("Oderço", "oderco", "Cotação - Oderço"), ("Concórdia", "concordia", "Cotação - Concórdia"),
+                # 23/dez/2026: Whale e CR Energia (catálogo sem preço, cota com o vendedor) e JBR (preço varejo KaBuM)
+                ("Whale", "whale", "Cotação - Whale"), ("CR Energia", "crenergia", "Cotação - CR Energia"),
+                ("JBR", "jbr", "Cotação - JBR")]
+# blocos da Cotação preenchidos por fórmula a partir da aba do fornecedor: nome = Flag (J), R$ = Preço (K), Link (I)
+BLOCOS_ABA = ("Concórdia", "Whale", "CR Energia", "JBR")
 ABA_COTACAO = "Cotação"
 # categoria do radar (filtro_informatica) -> categoria dos catálogos/criterios
 CAT_CATALOGO = {"SSD": "Armazenamento", "RAM": "Armazenamento", "Pen drive": "Armazenamento",
@@ -310,19 +315,20 @@ def formulas_fixas(cab: list, n: int) -> dict[int, str]:
     """{coluna: fórmula} pra linha n (1-based) da Cotação. Colunas achadas pelo cabeçalho; R$/Link = as 2 seguintes."""
     nomes = [str(c).strip() for c in cab]
     out = {}
-    if "Concórdia" in nomes:
-        i = nomes.index("Concórdia")
-        aba = "Cotação - Concórdia"
-        out[i] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$J:$J;"");"")'
-        out[i + 1] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$K:$K;"");"")'
-        out[i + 2] = _LINK.format(n=n, aba=aba)
+    for forn in BLOCOS_ABA:
+        if forn in nomes:
+            i = nomes.index(forn)
+            aba = f"Cotação - {forn}"
+            out[i] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$J:$J;"");"")'
+            out[i + 1] = f'=IFERROR(XLOOKUP($I{n};\'{aba}\'!$D:$D;\'{aba}\'!$K:$K;"");"")'
+            out[i + 2] = _LINK.format(n=n, aba=aba)
     col = {nm: k for k, nm in reversed(list(enumerate(nomes)))}
     precos = {"Mazer": "Mazer", "Get": "GET", "TS": "TS", "Oderço": "Oderco", "Hayamax": "Hayamax / Hynix",
-              "Multilaser": "Multilaser", "Coletek": "Coletek", "Concórdia": "Concórdia"}
+              "Multilaser": "Multilaser", "Coletek": "Coletek", "Concórdia": "Concórdia", "Whale": "Whale",
+              "CR Energia": "CR Energia", "JBR": "JBR"}
     if "COGS UN (R$)" in col and "Fornecedor Escolhido" in col and all(v in col for v in precos.values()):
         dg = _letra(col["Fornecedor Escolhido"]) + str(n)
-        # Whale não tem colunas na Cotação: preço direto da aba dela (igual à fórmula da planilha)
-        f = (f"IF({dg}=\"Whale\";IFERROR(XLOOKUP($I{n};'Cotação - Whale'!$D:$D;'Cotação - Whale'!$K:$K;\"\");\"\");\"\")")
+        f = '""'
         for nome, cab_forn in reversed(list(precos.items())):
             f = f'IF({dg}="{nome}";{_letra(col[cab_forn] + 1)}{n};{f})'   # R$ = coluna logo após o nome
         out[col["COGS UN (R$)"]] = f'=IF({dg}="";"";{f})'
