@@ -39,6 +39,10 @@ LINHA_BOTAO = 4                      # caixinha na linha 4 da coluna de status
 COTADO, CADASTRADO = "Cotado", "Cadastrado"
 MARCA = MODELO = "Conforme TR"
 CDP = "http://127.0.0.1:9333"
+# 1ºs 10 cadastros acompanhados pelo Claude Code (usuário, 23/dez/2026): a tarefa de 1 min não roda o robô,
+# só avisa; quem roda é a sessão do Claude, que corrige o código a cada erro. Desligar depois dos 10.
+ACOMPANHADO = True
+AGUARDANDO = "⏳ aguardando acompanhamento do Claude Code"
 # nome no "Fornecedor Escolhido" -> cabeçalho do bloco dele na Cotação (a 1ª coluna do bloco traz ✅/⚠️)
 BLOCO = {"Get": "GET", "GET": "GET", "TS": "TS", "Mazer": "Mazer", "Oderço": "Oderco", "Hayamax": "Hayamax / Hynix",
          "Multilaser": "Multilaser", "Coletek": "Coletek", "Concórdia": "Concórdia", "Whale": "Whale",
@@ -345,6 +349,11 @@ def rodada(sh, con, ensaio: bool = False, simular: bool = False, forcar: bool = 
     cab = v[h]
     i_st, marcado = botao(v, cab)
     if not (marcado or forcar or simular):
+        return
+    if ACOMPANHADO and not (forcar or simular):
+        cel = f"{_letra(i_st + 1)}{LINHA_BOTAO}"
+        if str(v[LINHA_BOTAO - 1][i_st + 1] if len(v[LINHA_BOTAO - 1]) > i_st + 1 else "").strip() != AGUARDANDO:
+            ws.update([[AGUARDANDO]], cel)
         return
     prontos, barrados = selecionar(cab, v[h + 1:], h + 2, dt.date.today(), lotes_do_banco(con))
     rep = item_repetido(prontos)
