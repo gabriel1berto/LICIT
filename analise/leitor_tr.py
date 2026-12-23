@@ -709,6 +709,13 @@ def main():
                 col.escrever({id_: estado_cotar(PEDIDO, tr_status_de(con, [id_]).get(id_))})
             # T1 é relido: o usuário pode ter clicado durante as leituras
             cotar(con, sh, sh.worksheet(P.ABA).get_all_values(), col)
+            # caixinha EJ4 da Cotação (Status do processo, linha 4): robô de cadastro no Compras.gov.br (23/dez/2026)
+            try:
+                sys.path.insert(0, os.path.join(REPO, "cotacao_informatica"))
+                import cadastro_compras
+                cadastro_compras.rodada(sh, con, log=log)
+            except Exception as e:
+                log(f"cadastro Compras.gov: erro — {type(e).__name__}: {str(e)[:300]}")
         finally:
             con.close()
     finally:

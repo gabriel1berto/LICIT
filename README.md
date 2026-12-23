@@ -748,6 +748,23 @@ Para cada item de interesse com especificação do TR:
   especificação na aba do fornecedor, `BLOCOS_ABA`); a fórmula de COGS reconhece todos os nomes do Fornecedor
   Escolhido (`formulas_fixas`).
 
+## Cadastro no Compras.gov.br (`cotacao_informatica/cadastro_compras.py`, 23/dez/2026)
+
+Sobe e salva as propostas dos itens "Cotado" da aba Cotação, sem IA (Playwright no Chrome do usuário, porta 9333).
+Disparo: caixinha **EJ4** (coluna "Status do processo", linha 4) → a tarefa de 1 min chama `rodada()`; resumo na
+célula ao lado (EK4); a caixinha desmarca no fim. Regras e travas: CLAUDE.md §19 "Robô de cadastro".
+Por compra: menu "Todas as compras" → busca UASG + nº (5 dígitos + ano, do `compra=` do Link Portal) → Acompanhar →
+Termo "Marcar todas" + Confirmar → ME/EPP Sim (+ equidade/integridade no pregão) → por item: valor (BZ), marca e
+modelo ("Conforme TR"), Salvar → relê. Ok = status "Cadastrado" + nota; falha = fica "Cotado" + motivo na nota.
+
+```
+python cotacao_informatica/cadastro_compras.py --simular   # o que subiria e o que foi barrado (sem portal)
+python cotacao_informatica/cadastro_compras.py --ensaio    # portal: preenche tudo, NÃO salva
+python cotacao_informatica/cadastro_compras.py             # portal: cadastra e salva
+```
+Testes: `python -m pytest -p no:dash cotacao_informatica/test_cadastro_compras.py` (seleção e travas). A navegação
+no portal ainda não foi calibrada ao vivo (seletores de 20/nov e 22/dez/2026).
+
 ## Lote de preços (`cotacao_informatica/lote_precos.py`, 22/dez/2026)
 
 Preço do dia da Mazer, Hayamax, Oderço, Concórdia e JBR (varejo KaBuM, desde 23/dez/2026), sem IA. Disparo: tarefa
