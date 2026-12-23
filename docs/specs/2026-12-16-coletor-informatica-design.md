@@ -141,7 +141,9 @@ Balanço, CNDs, catálogo, INMETRO **não aparecem** (rotina, não ponto de aten
 - Texto extraído abaixo de `LIMIAR_CHARS_CONFIAVEIS` ou PDF escaneado → `⚠️ TR ilegível — conferir`
   (CLAUDE.md §7.7). Sem TR no PNCP → `⚠️ sem TR no PNCP — pedir ao órgão`.
 - Roda com a assinatura do usuário (sem API paga). PC desligado → Agendador roda na próxima vez que ligar.
-- JSON rejeitado → coluna O mostra `⚠️ leitura rejeitada — conferir`; nada é gravado parcial.
+- JSON rejeitado (formato) → 1 nova tentativa com o motivo; rejeitado de novo → coluna O mostra
+  `⚠️ leitura rejeitada — conferir`, nada gravado. Trecho que não confere derruba só aquele campo → `incompleto`
+  (23/dez/2026; detalhe no README Parte 4).
 - Leitura concluída não altera a Decisão do usuário; grava "TR lido em dd/mm" na nota da coluna O.
   **Implementado 22/12/2026 (`analise/leitor_tr.py`, README Parte 4):** a nota "TR lido em" ainda **não** é
   escrita (data fica em `tr_lido_em`); o Claude devolve o JSON pela saída do `claude -p` (sem ferramentas) e o

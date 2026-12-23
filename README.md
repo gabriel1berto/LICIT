@@ -704,10 +704,14 @@ Parte 3 da spec (§5/§5.1). Roda **neste PC**, tarefa do Agendador `LICIT - Lei
 - **Custo:** usa a assinatura do Claude, não a API, com o modelo **Sonnet** (`MODELO`, consome menos do limite). O script remove `ANTHROPIC_API_KEY` do ambiente do
   `claude` (com ela, cobraria na API) e chama sem ferramentas, sem MCP e sem hooks. Não usar `--bare`
   (só autentica por API key). Cada leitura consome do limite de uso da assinatura.
-- **Validador (nada parcial):** campos exatos do schema; rótulo só da lista fechada; um objeto por item de
-  interesse; todo valor preenchido com `trecho` literal (15–300 caracteres) que **existe** no texto extraído
-  (comparação sem caixa/pontuação/quebra de linha). Falhou → `tr_status = 'rejeitado'`, nada gravado.
-  Item por lote/global acrescenta `⛔ Lote/global` sozinho.
+- **Validador:** campos do schema (faltando derruba; campo a mais é ignorado); rótulo só da lista fechada; um
+  objeto por item de interesse; todo valor preenchido com `trecho` literal (15–300 caracteres) que **existe** no
+  texto extraído (comparação sem caixa/pontuação/quebra de linha). Formato inválido → 1 nova tentativa mostrando o
+  motivo ao Claude; inválido de novo → `tr_status = 'rejeitado'`, nada gravado. Trecho que não confere derruba só
+  aquele campo (entrega/pagamento viram `⚠️ conferir no TR`, spec fica vazia e o item não é cotado, modelo de
+  proposta fica nulo) e a leitura vira `incompleto` (motivo no log e em `motivo.txt`); flag e julgamento
+  lote/global sem prova **ficam** (lado restritivo). Item por lote/global acrescenta `⛔ Lote/global` sozinho;
+  nº de lote com julgamento "item" vira "lote" (23/dez/2026 — antes, 4 de 22 leituras eram rejeitadas inteiras).
 - **PDF:** extração por PyMuPDF (~60x mais rápida: 7 MB em ~1 s); relação de itens segue no pdfplumber (tabelas).
   Documento com cara de TR sem texto (média < 40 caracteres/página = imagem) acrescenta `⚠️ TR escaneado — conferir`
   na Habilitação — não há OCR, o TR em imagem não é lido.

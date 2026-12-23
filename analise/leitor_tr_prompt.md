@@ -9,9 +9,10 @@ texto, já extraídos, com marcadores `[arquivo p.N]` no início de cada página
 2. **Todo valor preenchido leva `trecho`**: cópia LITERAL e contínua do documento (15 a 300
    caracteres), exatamente como aparece no texto extraído — mesmas palavras, mesma ordem. Não
    resuma, não corrija ortografia, não junte pedaços de lugares diferentes. Um programa confere se o
-   trecho existe no documento; trecho que não existir derruba a leitura inteira.
+   trecho existe no documento; valor com trecho que não existir é descartado.
 3. **`fonte`**: arquivo e página do trecho, ex. `"TR.pdf p.12"` (use o marcador `[arquivo p.N]`).
-4. Responda **só o JSON**, sem texto antes ou depois, sem cercas de código.
+4. Responda **só o JSON**, sem texto antes ou depois, sem cercas de código. Use exatamente os
+   campos abaixo — nem mais, nem menos (no item, a fonte vai em `spec_fonte`, não existe `fonte`).
 
 ## Campos
 
@@ -47,7 +48,9 @@ texto, já extraídos, com marcadores `[arquivo p.N]` no início de cada página
 - **itens**: exatamente UM objeto para CADA item da lista "Itens de interesse" abaixo — nem mais,
   nem menos, mesmo `numero_item`.
   - `julgamento`: como o item é disputado, se o documento disser (`trecho_julgamento` obrigatório
-    nesse caso); `null` se não disser. `numero_lote` só quando for lote.
+    nesse caso); `null` se não disser. Item dentro de um lote/grupo (o documento dá número de
+    lote/grupo para ele) = `julgamento: "lote"` + `numero_lote`; nunca `numero_lote` com
+    `julgamento: "item"`.
   - `spec_tr`: especificação técnica completa do item no TR (pode ser longa; copie os requisitos,
     não resuma critérios). `trecho_spec`: pedaço literal curto (15–300 caracteres) dessa
     especificação, para conferência. `spec_fonte`: arquivo, página e item/cláusula (ex.

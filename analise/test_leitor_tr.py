@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from leitor_tr import Rejeitado, extrair_json, parse_id, pedidos_da_aba, validar
+from leitor_tr import NAO_CONFIRMADO, Rejeitado, extrair_json, parse_id, pedidos_da_aba, validar
 
 TEXTO = """=== TR.pdf ===
 [TR.pdf p.3]
@@ -47,6 +47,7 @@ def test_valida_resposta_completa():
     assert d["habilitacao_flags"] == ["⛔ Atestado"]
     assert d["modelo_proposta"] is True
     assert d["itens"][3]["julgamento"] == "item" and d["itens"][3]["spec_fonte"] == "TR.pdf p.4 item 3"
+    assert d["avisos"] == []
 
 
 def test_trecho_com_quebra_de_linha_diferente_passa():
@@ -54,16 +55,45 @@ def test_trecho_com_quebra_de_linha_diferente_passa():
     assert validar(OK, TEXTO, [3])
 
 
-def test_trecho_inventado_rejeita():
+def test_trecho_inventado_derruba_so_o_campo():
     r = _r(pagamento={"valor": "30 dias", "trecho": "o pagamento ocorrerá em 30 dias corridos", "fonte": "x"})
-    with pytest.raises(Rejeitado, match="não existe"):
-        validar(r, TEXTO, [3])
+    d = validar(r, TEXTO, [3])
+    assert d["pagamento"] == NAO_CONFIRMADO and "30 dias" not in d["pagamento"]
+    assert d["entrega"].startswith("até 30 dias")          # o resto da leitura fica
+    assert len(d["avisos"]) == 1 and "não existe" in d["avisos"][0]
 
 
-def test_valor_sem_trecho_rejeita():
+def test_valor_sem_trecho_derruba_so_o_campo():
     r = _r(entrega={"valor": "30 dias", "trecho": None, "fonte": None})
-    with pytest.raises(Rejeitado, match="trecho ausente"):
-        validar(r, TEXTO, [3])
+    d = validar(r, TEXTO, [3])
+    assert d["entrega"] == NAO_CONFIRMADO and "trecho ausente" in d["avisos"][0]
+
+
+def test_modelo_proposta_sem_prova_fica_nulo():
+    r = _r(modelo_proposta={"valor": True, "trecho": "Valor da Proposta: Validade Proposta: 90 dias", "fonte": "x"})
+    d = validar(r, TEXTO, [3])
+    assert d["modelo_proposta"] is None and d["avisos"]
+
+
+def test_spec_sem_prova_fica_vazia():
+    it = dict(OK["itens"][0], trecho_spec="NOBREAK 3000VA senoidal online dupla conversão")
+    d = validar(_r(itens=[it]), TEXTO, [3])
+    assert d["itens"][3]["spec_tr"] is None and d["itens"][3]["spec_fonte"] == "TR não informa" and d["avisos"]
+
+
+def test_julgamento_item_sem_prova_vira_nulo_mas_lote_sem_prova_fica():
+    it = dict(OK["itens"][0], trecho_julgamento="O julgamento será por menor preço global do lote")
+    assert validar(_r(itens=[it]), TEXTO, [3])["itens"][3]["julgamento"] is None
+    it = dict(it, julgamento="lote", numero_lote="1")
+    d = validar(_r(itens=[it]), TEXTO, [3])
+    assert d["itens"][3]["julgamento"] == "lote" and "⛔ Lote/global" in d["habilitacao_flags"]
+
+
+def test_flag_sem_prova_fica_com_aviso():
+    r = _r(habilitacao_flags=[{"rotulo": "⛔ Amostra", "trecho": "será exigida amostra de todos os itens",
+                               "fonte": "x"}])
+    d = validar(r, TEXTO, [3])
+    assert "⛔ Amostra" in d["habilitacao_flags"] and "flag mantida" in d["avisos"][0]
 
 
 def test_nulo_vira_tr_nao_informa():
@@ -78,9 +108,17 @@ def test_rotulo_fora_da_lista_rejeita():
         validar(r, TEXTO, [3])
 
 
-def test_campo_extra_rejeita():
+def test_campo_extra_e_ignorado():
     r = _r(observacao="algo")
-    with pytest.raises(Rejeitado, match="campos"):
+    r["itens"][0]["fonte"] = "TR.pdf p.4"                 # caso 31846900000188-1-000019, 22/dez/2026
+    d = validar(r, TEXTO, [3])
+    assert "observacao" not in d and "fonte" not in d["itens"][3] and d["avisos"] == []
+
+
+def test_campo_faltando_rejeita():
+    r = _r()
+    del r["itens"][0]["spec_fonte"]
+    with pytest.raises(Rejeitado, match="faltam campos"):
         validar(r, TEXTO, [3])
 
 
@@ -97,10 +135,11 @@ def test_spec_sem_fonte_rejeita():
         validar(_r(itens=[it]), TEXTO, [3])
 
 
-def test_lote_sem_julgamento_por_lote_rejeita():
+def test_numero_lote_com_julgamento_item_vira_lote():
+    # casos 47784477000179-1-000130 e 01594522000121-1-000035, 22/dez/2026: vale o mais restritivo
     it = dict(OK["itens"][0], numero_lote="1")
-    with pytest.raises(Rejeitado, match="numero_lote"):
-        validar(_r(itens=[it]), TEXTO, [3])
+    d = validar(_r(itens=[it]), TEXTO, [3])
+    assert d["itens"][3]["julgamento"] == "lote" and "⛔ Lote/global" in d["habilitacao_flags"]
 
 
 def test_julgamento_nulo_nao_exige_trecho():
@@ -114,10 +153,10 @@ def test_modelo_proposta_nao_booleano_rejeita():
         validar(r, TEXTO, [3])
 
 
-def test_trecho_curto_demais_rejeita():
+def test_trecho_curto_demais_derruba_so_o_campo():
     r = _r(pagamento={"valor": "10 dias", "trecho": "10 dias", "fonte": "x"})
-    with pytest.raises(Rejeitado, match="caracteres"):
-        validar(r, TEXTO, [3])
+    d = validar(r, TEXTO, [3])
+    assert d["pagamento"] == NAO_CONFIRMADO and "caracteres" in d["avisos"][0]
 
 
 def test_extrair_json_com_cerca_e_texto():

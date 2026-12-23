@@ -11,7 +11,9 @@ Pedido = linha da aba com a caixinha "▶ Ler TR" marcada (ou ▶ Cotar sem TR l
   2. `claude -p` sem ferramentas, sem MCP, sem hooks, com ANTHROPIC_API_KEY removida do ambiente
      (senão a leitura iria pra API paga)
   3. validador determinístico: schema fechado, rótulo só da lista, itens = itens de interesse, todo
-     valor com trecho que EXISTE no texto extraído. Inválido -> 'rejeitado', nada gravado
+     valor com trecho que EXISTE no texto extraído. Formato inválido -> 1 nova tentativa com o motivo;
+     inválido de novo -> 'rejeitado', nada gravado. Trecho que não confere -> só aquele campo cai
+     ('incompleto')
   4. grava editais (flags/entrega/pagamento/modelo_proposta/tr_status='lido') e itens
      (julgamento/lote/spec_tr/spec_fonte) numa transação
 No fim, se algo mudou, roda o publicar_informatica (atualiza M–P da aba).
@@ -55,6 +57,7 @@ ROTULOS = ("⛔ Atestado", "⛔ Amostra", "⚠️ Amostra opcional", "⛔ Lote/g
 JULGAMENTOS = ("item", "lote", "global")
 AVISO_TR_ESCANEADO = "⚠️ TR escaneado — conferir"   # posto pelo script (não pelo Claude), fora da lista fechada
 MIN_TRECHO, MAX_TRECHO = 15, 300
+NAO_CONFIRMADO = "⚠️ conferir no TR"   # valor cujo trecho não foi achado no documento: não entra, vira aviso
 
 
 class Rejeitado(Exception):
@@ -68,21 +71,25 @@ def _norm(s: str) -> str:
     return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
 
-def _checa_trecho(trecho, texto_norm: str, onde: str) -> None:
+def _erro_trecho(trecho, texto_norm: str, onde: str) -> str | None:
+    """Motivo do trecho não valer (None = vale)."""
     if not isinstance(trecho, str) or not trecho.strip():
-        raise Rejeitado(f"{onde}: trecho ausente")
+        return f"{onde}: trecho ausente"
     t = _norm(trecho)
     if not (MIN_TRECHO <= len(t) <= MAX_TRECHO + 50):
-        raise Rejeitado(f"{onde}: trecho com {len(t)} caracteres (aceito {MIN_TRECHO}–{MAX_TRECHO})")
+        return f"{onde}: trecho com {len(t)} caracteres (aceito {MIN_TRECHO}–{MAX_TRECHO})"
     if t not in texto_norm:
-        raise Rejeitado(f"{onde}: trecho não existe no documento: {trecho[:80]!r}")
+        return f"{onde}: trecho não existe no documento: {trecho[:80]!r}"
+    return None
 
 
 def _chaves(obj, esperadas: set, onde: str) -> None:
+    """Campo faltando derruba; campo a mais é ignorado (ninguém lê — caso 31846900000188-1-000019,
+    22/dez/2026: um "fonte" extra no item rejeitava a leitura inteira)."""
     if not isinstance(obj, dict):
         raise Rejeitado(f"{onde}: esperado objeto")
-    if set(obj) != esperadas:
-        raise Rejeitado(f"{onde}: campos {sorted(obj)} ≠ {sorted(esperadas)}")
+    if esperadas - set(obj):
+        raise Rejeitado(f"{onde}: faltam campos {sorted(esperadas - set(obj))}")
 
 
 def _texto_opc(v, onde: str):
@@ -92,26 +99,33 @@ def _texto_opc(v, onde: str):
 
 
 def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
-    """Confere a resposta contra o contrato do prompt e devolve os dados prontos pra gravar."""
+    """Confere a resposta contra o contrato do prompt e devolve os dados prontos pra gravar.
+
+    Formato errado derruba tudo (Rejeitado). Trecho que não confere derruba só aquele campo: o valor não entra
+    (vira NAO_CONFIRMADO / spec vazia) e o motivo vai em campos["avisos"] -> status 'incompleto' (23/dez/2026).
+    Exceção: flag e julgamento lote/global sem prova ficam (lado restritivo — no máximo deixam de cotar)."""
     tn = _norm(texto)
     _chaves(resp, {"entrega", "pagamento", "modelo_proposta", "habilitacao_flags", "itens"}, "raiz")
+    avisos = []
 
     campos = {}
     for c in ("entrega", "pagamento"):
         o = resp[c]
         _chaves(o, {"valor", "trecho", "fonte"}, c)
         valor = _texto_opc(o["valor"], f"{c}.valor")
-        if valor:
-            _checa_trecho(o["trecho"], tn, c)
+        if valor and (erro := _erro_trecho(o["trecho"], tn, c)):
+            avisos.append(erro)
+            valor = NAO_CONFIRMADO
         campos[c] = valor or "TR não informa"
 
     mp = resp["modelo_proposta"]
     _chaves(mp, {"valor", "trecho", "fonte"}, "modelo_proposta")
     if not isinstance(mp["valor"], bool):
         raise Rejeitado("modelo_proposta.valor: esperado true/false")
-    if mp["valor"]:
-        _checa_trecho(mp["trecho"], tn, "modelo_proposta")
     campos["modelo_proposta"] = mp["valor"]
+    if mp["valor"] and (erro := _erro_trecho(mp["trecho"], tn, "modelo_proposta")):
+        avisos.append(erro)
+        campos["modelo_proposta"] = None
 
     if not isinstance(resp["habilitacao_flags"], list):
         raise Rejeitado("habilitacao_flags: esperado lista")
@@ -120,7 +134,8 @@ def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
         _chaves(f, {"rotulo", "trecho", "fonte"}, f"habilitacao_flags[{i}]")
         if f["rotulo"] not in ROTULOS:
             raise Rejeitado(f"habilitacao_flags[{i}]: rótulo fora da lista: {f['rotulo']!r}")
-        _checa_trecho(f["trecho"], tn, f"habilitacao_flags[{i}]")
+        if erro := _erro_trecho(f["trecho"], tn, f"habilitacao_flags[{i}]"):
+            avisos.append(erro + " (flag mantida)")
         if f["rotulo"] not in flags:
             flags.append(f["rotulo"])
     campos["habilitacao_flags"] = flags
@@ -141,16 +156,23 @@ def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
         if julg is not None:
             if julg not in JULGAMENTOS:
                 raise Rejeitado(f"{onde}: julgamento {julg!r} fora de {JULGAMENTOS}")
-            _checa_trecho(it["trecho_julgamento"], tn, f"{onde}.julgamento")
+            if erro := _erro_trecho(it["trecho_julgamento"], tn, f"{onde}.julgamento"):
+                avisos.append(erro)
+                if julg == "item":          # "item" sem prova não vale; lote/global sem prova fica (restritivo)
+                    julg = None
         lote = _texto_opc(it["numero_lote"], f"{onde}.numero_lote")
-        if lote and julg != "lote":
-            raise Rejeitado(f"{onde}: numero_lote sem julgamento por lote")
+        # nº de lote com julgamento "item"/nulo = contradição: vale o mais restritivo (casos 47784477000179-1-000130
+        # e 01594522000121-1-000035, 22/dez/2026 — antes rejeitava a leitura inteira)
+        if lote and julg not in ("lote", "global"):
+            julg = "lote"
         spec = _texto_opc(it["spec_tr"], f"{onde}.spec_tr")
         fonte = _texto_opc(it["spec_fonte"], f"{onde}.spec_fonte")
         if spec:
             if not fonte:
                 raise Rejeitado(f"{onde}: spec_tr sem spec_fonte")
-            _checa_trecho(it["trecho_spec"], tn, f"{onde}.spec")
+            if erro := _erro_trecho(it["trecho_spec"], tn, f"{onde}.spec"):
+                avisos.append(erro)
+                spec = None                 # sem spec o item não é cotado
         itens[n] = {"julgamento": julg, "numero_lote": lote, "spec_tr": spec,
                     "spec_fonte": fonte if spec else "TR não informa"}
     faltam, sobram = set(itens_interesse) - set(itens), set(itens) - set(itens_interesse)
@@ -166,6 +188,7 @@ def validar(resp, texto: str, itens_interesse: list[int]) -> dict:
         for x in itens.values():
             if x["julgamento"] in (None, "item"):
                 x["julgamento"] = "lote"
+    campos["avisos"] = avisos
     return campos
 
 
@@ -459,23 +482,37 @@ def ler_um(con, id_: str) -> str:
         _salvar(pasta, "enviado.txt", enviado)
         log(f"{id_}: {nota}")
     t0 = time.time()
-    saida = chamar_claude(montar_entrada(edital, itens, enviado))
+    entrada = montar_entrada(edital, itens, enviado)
+    numeros = [x["numero_item"] for x in itens]
+    saida = chamar_claude(entrada)
     _salvar(pasta, "resposta.txt", saida)
     try:
-        dados = validar(extrair_json(saida), texto, [x["numero_item"] for x in itens])
+        dados = validar(extrair_json(saida), texto, numeros)
     except Rejeitado as e:
-        marcar_status(con, id_, "rejeitado")
-        _salvar(pasta, "motivo.txt", str(e))
-        log(f"{id_}: rejeitado — {e}")
-        return "rejeitado"
+        # 1 nova tentativa mostrando o motivo (23/dez/2026: 4 rejeições em 22 leituras)
+        log(f"{id_}: rejeitado na 1ª tentativa — {e}; tentando de novo")
+        saida = chamar_claude(f"{entrada}\n\n## Correção\nSua resposta anterior foi recusada pelo validador: {e}\n"
+                              "Devolva o JSON completo de novo, corrigido, seguindo as regras duras.")
+        _salvar(pasta, "resposta2.txt", saida)
+        try:
+            dados = validar(extrair_json(saida), texto, numeros)
+        except Rejeitado as e2:
+            marcar_status(con, id_, "rejeitado")
+            _salvar(pasta, "motivo.txt", f"1ª: {e}\n2ª: {e2}")
+            log(f"{id_}: rejeitado — {e2}")
+            return "rejeitado"
     # TR em imagem não é lido (sem OCR): avisa em vez de passar em silêncio (caso linha 117, 22/dez/2026)
     if any(prioridade(nome) == 0 and escaneado(t) for nome, t in docs) and AVISO_TR_ESCANEADO not in dados["habilitacao_flags"]:
         dados["habilitacao_flags"].append(AVISO_TR_ESCANEADO)
     # Nenhum item com especificação = faltou o TR de verdade (ex.: PNCP só tem o aviso) -> 'incompleto' (⚠️).
-    status = "lido" if any(x["spec_tr"] for x in dados["itens"].values()) else "incompleto"
+    # Trecho que não conferiu (campo descartado) também -> 'incompleto', motivo em motivo.txt e no log.
+    status = "lido" if any(x["spec_tr"] for x in dados["itens"].values()) and not dados["avisos"] else "incompleto"
     gravar(con, id_, dados, status)
+    if dados["avisos"]:
+        _salvar(pasta, "motivo.txt", "\n".join(dados["avisos"]))
     log(f"{id_}: {status} em {time.time() - t0:.0f}s — flags {dados['habilitacao_flags']}, "
-        f"{sum(1 for x in dados['itens'].values() if x['spec_tr'])}/{len(itens)} itens com spec")
+        f"{sum(1 for x in dados['itens'].values() if x['spec_tr'])}/{len(itens)} itens com spec"
+        + (f" — descartado: {'; '.join(dados['avisos'])}" if dados["avisos"] else ""))
     return status
 
 
